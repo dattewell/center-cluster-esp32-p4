@@ -1,0 +1,24 @@
+#pragma once
+#include "driver/uart.h"
+
+// GPS RX/TX per netlist (/GPS_TX net = J3 pin 7 = GPIO29 = ESP RX;
+// /GPS_RX net = J3 pin 15 = GPIO28 = ESP TX). Net names are from the
+// module's perspective, so ESP_RX reads the net called GPS_TX and vice versa.
+#define GPS_RX_PIN        29
+#define GPS_UART_NUM      UART_NUM_3
+#define GPS_TX_PIN        28
+#define GPS_BAUD_RATE     38400
+#define GPS_BUF_SIZE      1024
+
+// POSIX TZ rule for NZ local time (NZST/NZDT, DST included) - used both here
+// and once at boot in app_main() to seed the default TZ.
+#define NZ_TZ "NZST-12NZDT-13,M9.5.0,M4.1.0/3"
+
+// Feeds NMEA/UBX bytes into TinyGPS++, updates the speed field on the shared
+// gauge data bus, and accumulates high-quality position updates into the
+// odometer.
+void gps_task(void *arg);
+
+// Refreshes the GPS local-time labels (ui_TimeV / ui_TimeV2), blanking both
+// while GPS doesn't have a valid time yet. Called every gauge_timer tick.
+void update_gps_time_display(void);

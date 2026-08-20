@@ -23,15 +23,6 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 # and what SquareLine Studio's generated ui.c asserts. Mismatched depth corrupts
 # every rendered frame since nothing in the display pipeline converts between them.
 CONFIG_LV_COLOR_DEPTH_16=y
-CONFIG_LV_COLOR_SCREEN_TRANSP=y
-CONFIG_LV_MEM_CUSTOM=y
-CONFIG_LV_MEMCPY_MEMSET_STD=y
-CONFIG_LV_DISP_DEF_REFR_PERIOD=15
-CONFIG_LV_CIRCLE_CACHE_SIZE=10
-CONFIG_LV_LAYER_SIMPLE_BUF_SIZE=102400
-CONFIG_LV_IMG_CACHE_DEF_SIZE=5
-CONFIG_LV_GRAD_CACHE_DEF_SIZE=10240
-CONFIG_LV_USE_PERF_MONITOR=y
 # CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
 # Disabled (2026-08-12): with it enabled, LVGL 9.5's IRAM footprint pushes this
 # build past the point where the esp32p4 rev<3.0 --enable-non-contiguous-regions
@@ -40,8 +31,18 @@ CONFIG_LV_USE_PERF_MONITOR=y
 # esp_lvgl_port pin comment for the related IDF-version issue. Disabling this
 # keeps LVGL's blend/color functions in flash instead of IRAM, trading some
 # render performance for actually fitting in sram_low without the buggy flag.
-# Re-enable if a working toolchain/linker fix is found - watch for UI stutter
-# (needle animations, redraws) on real hardware in the meantime.
+#
+# Re-tested (2026-08-15) after the lv_conf.h/Kconfig migration and LV_MEM_SIZE
+# growth (64K -> 200K): still fails, and worse than before (30174 bytes
+# discarded vs ~2770 earlier) - LV_MEM_SIZE's growth ate into the same SRAM
+# budget this flag needs, so there's less headroom now, not more. First
+# re-test attempt looked like a false success - lv_conf.h was unconditionally
+# re-#define-ing LV_ATTRIBUTE_FAST_MEM and silently discarding esp.cmake's
+# -DLV_ATTRIBUTE_FAST_MEM=IRAM_ATTR injection, so the flag had zero real
+# effect; fixed with an #ifndef guard in lv_conf.h so it's a genuine test.
+# Re-enable only if a working toolchain/linker fix is found, or SRAM headroom
+# is freed some other way - watch for UI stutter (needle animations, redraws)
+# on real hardware in the meantime.
 CONFIG_LV_FONT_MONTSERRAT_8=y
 CONFIG_LV_FONT_MONTSERRAT_10=y
 CONFIG_LV_FONT_MONTSERRAT_12=y
@@ -113,3 +114,12 @@ CONFIG_FATFS_LFN_HEAP=y
 # fallback in case lv_conf.h is ever bypassed again. See lv_conf.h's
 # LV_MEM_SIZE comment for the full incident history behind this value.
 CONFIG_LV_MEM_SIZE_KILOBYTES=200
+
+# Real, not vestigial: lv_draw_ppa_private.h (Espressif's PPA draw unit,
+# enabled 2026-08-17 in lv_conf.h after the perf monitor showed 3 FPS/100%
+# CPU on the RPM/AFR screen) checks CONFIG_LV_DRAW_BUF_ALIGN directly against
+# sdkconfig.h at compile time, bypassing lv_conf.h's LV_DRAW_BUF_ALIGN
+# entirely - #error's out if they don't match CONFIG_CACHE_L2_CACHE_LINE_SIZE
+# (128 on this chip). Kept in sync with lv_conf.h's own copy of the same
+# value, which the rest of LVGL's draw pipeline does read.
+CONFIG_LV_DRAW_BUF_ALIGN=128

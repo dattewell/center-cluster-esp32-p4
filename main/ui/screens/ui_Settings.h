@@ -17,7 +17,13 @@ extern void ui_event_Settings( lv_event_t * e);
 extern lv_obj_t *ui_Settings;
 extern void ui_event_DemoSwitch( lv_event_t * e);
 extern lv_obj_t *ui_DemoSwitch;
-extern lv_obj_t *ui_Label1;
+extern lv_obj_t *ui_DemoLabel;
+extern lv_obj_t *ui_Daytime;
+extern lv_obj_t *ui_NightimeLabel;
+extern lv_obj_t *ui_Nightime;
+extern lv_obj_t *ui_DaytimeValue;
+extern lv_obj_t *ui_NightimeLabel1;
+extern lv_obj_t *ui_NightimeValue;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

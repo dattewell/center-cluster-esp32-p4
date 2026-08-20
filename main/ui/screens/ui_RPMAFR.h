@@ -15,13 +15,15 @@ extern void ui_RPMAFR_screen_init(void);
 extern void ui_RPMAFR_screen_destroy(void);
 extern void ui_event_RPMAFR( lv_event_t * e);
 extern lv_obj_t *ui_RPMAFR;
-extern lv_obj_t *ui_Image3;
 extern lv_obj_t *ui_AfrV2;
 extern lv_obj_t *ui_SpeedV2;
-extern lv_obj_t *ui_RpmD;
 extern lv_obj_t *ui_RpmV;
 extern lv_obj_t *ui_TimeV2;
 extern lv_obj_t *ui_AFRStatus;
+extern lv_obj_t *ui_RpmD;
+extern lv_obj_t *ui_SpeedType;
+extern lv_obj_t *ui_AFRLabel;
+extern lv_obj_t *ui_AFRDoT;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

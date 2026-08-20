@@ -151,8 +151,13 @@
 /** Align stride of all layers and images to this bytes */
 #define LV_DRAW_BUF_STRIDE_ALIGN                1
 
-/** Align start address of draw_buf addresses to this bytes*/
-#define LV_DRAW_BUF_ALIGN                       4
+/** Align start address of draw_buf addresses to this bytes.
+ * Must equal CONFIG_CACHE_L2_CACHE_LINE_SIZE (128 on this chip, confirmed
+ * via sdkconfig) once LV_USE_PPA is on - PPA does DMA transfers straight
+ * against draw buffers, so unaligned buffers risk cache-coherency bugs
+ * against the CPU cache. lv_draw_ppa_private.h enforces this with a
+ * #error at compile time if it's wrong, which is how this was caught. */
+#define LV_DRAW_BUF_ALIGN                       128
 
 /** Using matrix for transformations.
  * Requirements:
@@ -226,9 +231,11 @@
 
 #endif
 
-/* No GPU on this hardware (ESP32-P4 software rendering via LV_USE_DRAW_SW
- * above; the Waveshare BSP's MIPI-DSI panel driver handles the display
- * interface separately, outside LVGL's own GPU backends below). */
+/* None of these other GPU backends apply to this hardware (ESP32-P4
+ * software rendering via LV_USE_DRAW_SW above; the Waveshare BSP's
+ * MIPI-DSI panel driver handles the display interface separately, outside
+ * LVGL's own GPU backends here) - except LV_USE_PPA below, which is real
+ * on this chip. */
 #define LV_USE_NEMA_GFX 0
 #define LV_USE_PXP 0
 #define LV_USE_G2D 0
@@ -237,9 +244,23 @@
 #define LV_USE_DRAW_VG_LITE 0
 #define LV_USE_DRAW_DMA2D 0
 #define LV_USE_DRAW_OPENGLES 0
-#define LV_USE_PPA  0
 #define LV_USE_DRAW_EVE 0
 #define LV_USE_DRAW_NANOVG 0
+
+/* ESP32-P4's real hardware Pixel Processing Accelerator - confirmed present
+ * (esp_driver_ppa component exists in this ESP-IDF v5.5.3 tree, and
+ * esp.cmake auto-links it in specifically for the esp32p4 target). Enabled
+ * 2026-08-17 after the perf monitor above measured 3 FPS / 100% CPU on the
+ * RPM/AFR screen - consistent with LVGL's software renderer alone rotating
+ * the new large uncompressed 800x800 needle/background images every frame.
+ * LV_USE_PPA_IMG specifically covers image transforms (rotation/scaling/
+ * blit) - the operation a rotating needle actually needs.
+ * LV_PPA_BURST_LENGTH is a DMA tuning knob, default left as-is. */
+#define LV_USE_PPA  1
+#if LV_USE_PPA
+    #define LV_USE_PPA_IMG      1
+    #define LV_PPA_BURST_LENGTH    128
+#endif
 
 /*=======================
  * FEATURE CONFIGURATION
@@ -294,6 +315,10 @@
  * Debug
  *-----------*/
 
+// Was on (2026-08-17) to check whether needle rotation redraws just its
+// sweep area or something larger - see LV_MEM_SIZE/perf-monitor comments
+// nearby for the same debugging thread. Off again now; flip back on if the
+// redraw-area question comes up again.
 #define LV_USE_REFR_DEBUG 0
 #define LV_USE_LAYER_DEBUG 0
 #define LV_USE_PARALLEL_DRAW_DEBUG 0
@@ -338,13 +363,18 @@
 #define LV_ATTRIBUTE_LARGE_CONST
 #define LV_ATTRIBUTE_LARGE_RAM_ARRAY
 
-/* Empty by default - CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is deliberately
- * OFF (see sdkconfig.defaults): enabling it injects -DLV_ATTRIBUTE_FAST_MEM=
- * IRAM_ATTR at the esp.cmake level, which was the trigger for the
- * --enable-non-contiguous-regions linker failure on this chip's rev<3.0
- * SRAM layout. Leave this empty; control IRAM placement via that Kconfig
- * symbol, not here. */
-#define LV_ATTRIBUTE_FAST_MEM
+/* CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM (sdkconfig.defaults) makes esp.cmake
+ * inject -DLV_ATTRIBUTE_FAST_MEM=IRAM_ATTR as a compiler flag - which lands
+ * in the translation unit BEFORE this file is even opened. Unconditionally
+ * #define-ing it here (as the earlier version of this comment claimed was
+ * correct) silently overwrites that back to empty in every file that
+ * includes lv_conf.h - confirmed via a "redefined" compiler warning, and
+ * the Kconfig flag having zero actual effect despite the build succeeding.
+ * The #ifndef makes this genuinely respect whichever the Kconfig symbol
+ * chose, instead of always winning regardless of it. */
+#ifndef LV_ATTRIBUTE_FAST_MEM
+    #define LV_ATTRIBUTE_FAST_MEM
+#endif
 
 #define LV_EXPORT_CONST_INT(int_value) struct _silence_gcc_warning
 #define LV_ATTRIBUTE_EXTERN_DATA
@@ -360,17 +390,20 @@
 
 /* Only the sizes actually referenced anywhere under main/ are enabled -
  * confirmed via `grep -rhoE "lv_font_montserrat_[0-9]+" main/`, not assumed.
- * 14 is LV_FONT_DEFAULT (below) and ui_OtherData.c's ui_AFRStatusGood; 38 is
- * ui_RPMAFR.c's ui_AFRStatus; 40 is ui_OtherData.c/ui_RPMAFR.c's ui_TimeV/
- * ui_TimeV2; 48 is ui_OtherData.c's ui_AFRStatusBad. Re-run that grep before
- * adding a size back rather than guessing. */
+ * Re-checked 2026-08-17 after a SquareLine re-export changed ui_RPMAFR.c's
+ * font usage: 38 dropped out, 10 and 20 are now used there instead (build
+ * failed with "undeclared" errors until this set was corrected the same
+ * way). 14 is LV_FONT_DEFAULT (below) and ui_OtherData.c's
+ * ui_AFRStatusGood; 40 is ui_OtherData.c/ui_RPMAFR.c's ui_TimeV/ui_TimeV2;
+ * 48 is ui_OtherData.c's ui_AFRStatusBad. Re-run that grep before adding or
+ * removing a size rather than guessing. */
 #define LV_FONT_MONTSERRAT_8  0
-#define LV_FONT_MONTSERRAT_10 0
+#define LV_FONT_MONTSERRAT_10 1
 #define LV_FONT_MONTSERRAT_12 0
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_16 0
 #define LV_FONT_MONTSERRAT_18 0
-#define LV_FONT_MONTSERRAT_20 0
+#define LV_FONT_MONTSERRAT_20 1
 #define LV_FONT_MONTSERRAT_22 0
 #define LV_FONT_MONTSERRAT_24 0
 #define LV_FONT_MONTSERRAT_26 0
@@ -379,7 +412,7 @@
 #define LV_FONT_MONTSERRAT_32 0
 #define LV_FONT_MONTSERRAT_34 0
 #define LV_FONT_MONTSERRAT_36 0
-#define LV_FONT_MONTSERRAT_38 1
+#define LV_FONT_MONTSERRAT_38 0
 #define LV_FONT_MONTSERRAT_40 1
 #define LV_FONT_MONTSERRAT_42 0
 #define LV_FONT_MONTSERRAT_44 0
@@ -577,20 +610,22 @@
 
 #define LV_USE_SNAPSHOT 0
 
-/* Live FPS/CPU-idle + LVGL memory-pool overlay - both off, matching current
- * Kconfig state. Flip LV_USE_SYSMON + LV_USE_PERF_MONITOR/LV_USE_MEM_MONITOR
- * to 1 here for a real, on-screen measurement instead of guessing if
- * LV_MEM_SIZE needs adjusting again. */
-#define LV_USE_SYSMON   0
+/* Live FPS/CPU-idle overlay - on (2026-08-17), to actually measure the slow
+ * redraw reported on the RPM/AFR screen instead of guessing at a cause.
+ * lv_os_get_idle_percent() under LV_USE_OS == LV_OS_NONE just calls LVGL's
+ * own lv_timer_get_idle() - a real measurement, not a stub. Memory-pool
+ * overlay left off since only FPS/CPU was asked for; flip LV_USE_MEM_MONITOR
+ * on too if LV_MEM_SIZE headroom needs checking again. */
+#define LV_USE_SYSMON   1
 #if LV_USE_SYSMON
     #define LV_SYSMON_GET_IDLE lv_os_get_idle_percent
     #define LV_SYSMON_PROC_IDLE_AVAILABLE 0
     #if LV_SYSMON_PROC_IDLE_AVAILABLE
         #define LV_SYSMON_GET_PROC_IDLE lv_os_get_proc_idle_percent
     #endif
-    #define LV_USE_PERF_MONITOR 0
+    #define LV_USE_PERF_MONITOR 1
     #if LV_USE_PERF_MONITOR
-        #define LV_USE_PERF_MONITOR_POS LV_ALIGN_BOTTOM_RIGHT
+        #define LV_USE_PERF_MONITOR_POS LV_ALIGN_BOTTOM_MID
         #define LV_USE_PERF_MONITOR_LOG_MODE 0
     #endif
     #define LV_USE_MEM_MONITOR 0

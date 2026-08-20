@@ -2,7 +2,11 @@
 #include "nvs_flash.h"
 #include "nvs.h"
 #include "esp_log.h"
+#include "esp_err.h"
 #include "esp_crc.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include <string.h>
 
 #define ODO_NAMESPACE   "odometer"
@@ -22,6 +26,14 @@ typedef struct {
 } odo_record_t;
 
 static nvs_handle_t odo_handle;
+
+// Guards every field below. total_meters is written by gps_task and read by
+// save_miles_task on the other core (see main.c) - without this, a save can
+// observe a torn 64-bit value (two 32-bit loads on this RISC-V target) mid
+// increment and commit a corrupted total to NVS. Also serializes save_record()
+// itself, since it's now reachable from both odometer_periodic_save() and the
+// shutdown handler registered in odometer_init() below.
+static SemaphoreHandle_t odo_mutex;
 
 static uint64_t total_meters = 95944*1609.344;   // compiled default
 static uint64_t last_saved_meters = 0;
@@ -53,6 +65,8 @@ static bool record_valid(odo_record_t *rec)
 
 void odometer_init(void)
 {
+    odo_mutex = xSemaphoreCreateMutex();
+
     // NVS can require erase/re-init after partition changes or version changes.
     // Once open, both slots are checked and the newest valid record is selected.
     esp_err_t err = nvs_flash_init();
@@ -113,6 +127,18 @@ void odometer_init(void)
     }
 
     last_saved_meters = total_meters;
+
+    // Covers every software-triggered reboot (OTA, esp_restart() from a crash
+    // handler, etc.) so at most SAVE_INTERVAL_M is ever lost on those paths.
+    // NOT triggered by the ignition simply cutting 12V - there's no carrier
+    // board signal for that (see CLAUDE.md's open hardware items), so a raw
+    // power-off can still lose up to SAVE_INTERVAL_M; only a future hardware
+    // revision with a presence/ignition-sense pin could close that gap.
+    esp_err_t sh_err = esp_register_shutdown_handler(odometer_force_save);
+    if (sh_err != ESP_OK) {
+        ESP_LOGW(TAG, "Couldn't register odometer shutdown handler (%s) - "
+                 "up to %d m may be lost on a software reboot", esp_err_to_name(sh_err), SAVE_INTERVAL_M);
+    }
 }
 
 /* ===============================
@@ -121,13 +147,17 @@ void odometer_init(void)
 
 void odometer_add_meters(uint32_t meters)
 {
+    xSemaphoreTake(odo_mutex, portMAX_DELAY);
     total_meters += meters;
+    xSemaphoreGive(odo_mutex);
 }
 
 /* ===============================
    INTERNAL SAVE
    =============================== */
 
+// Caller must hold odo_mutex - internal only, never called directly from
+// outside this file.
 static void save_record(void)
 {
     // Alternate between two NVS keys.  If power drops during a commit, the
@@ -140,8 +170,18 @@ static void save_record(void)
 
     const char *key = use_slot_a ? ODO_KEY_A : ODO_KEY_B;
 
-    ESP_ERROR_CHECK(nvs_set_blob(odo_handle, key, &rec, sizeof(rec)));
-    ESP_ERROR_CHECK(nvs_commit(odo_handle));
+    // A transient NVS error (e.g. GC pressure, a marginal flash write) must
+    // not take the whole cluster down mid-drive. Leave use_slot_a and
+    // last_saved_meters untouched on failure so the next periodic_save()
+    // retries into the same slot instead of silently treating this as saved.
+    esp_err_t err = nvs_set_blob(odo_handle, key, &rec, sizeof(rec));
+    if (err == ESP_OK) {
+        err = nvs_commit(odo_handle);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Odometer save to %s failed (%s) - will retry", key, esp_err_to_name(err));
+        return;
+    }
 
     use_slot_a = !use_slot_a;
     last_saved_meters = total_meters;
@@ -156,12 +196,14 @@ static void save_record(void)
 
 void odometer_periodic_save(void)
 {
+    xSemaphoreTake(odo_mutex, portMAX_DELAY);
     // Distance-based save interval reduces flash wear while still bounding how
     // much distance can be lost after an unexpected power-off.
     if ((total_meters - last_saved_meters) >= SAVE_INTERVAL_M)
     {
         save_record();
     }
+    xSemaphoreGive(odo_mutex);
 }
 
 /* ===============================
@@ -170,7 +212,9 @@ void odometer_periodic_save(void)
 
 void odometer_force_save(void)
 {
+    xSemaphoreTake(odo_mutex, portMAX_DELAY);
     save_record();
+    xSemaphoreGive(odo_mutex);
 }
 
 /* ===============================
@@ -179,10 +223,13 @@ void odometer_force_save(void)
 
 uint64_t odometer_get_meters(void)
 {
-    return total_meters;
+    xSemaphoreTake(odo_mutex, portMAX_DELAY);
+    uint64_t meters = total_meters;
+    xSemaphoreGive(odo_mutex);
+    return meters;
 }
 
 int odometer_get_miles(void)
 {
-    return (int)(total_meters / 1609.344 + 0.5);
+    return (int)(odometer_get_meters() / 1609.344 + 0.5);
 }

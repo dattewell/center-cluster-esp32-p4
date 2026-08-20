@@ -538,16 +538,81 @@ adc_oneshot_chan_cfg_t cfg = {
 
 ## 13. Bench validation
 
-Before fitting to the car:
+Two phases: **13.1** is carrier-board-only — nothing connected to J1 (headlight),
+J3 (Waveshare module), J4 (AFR heater load), J5 (GPS), or J8 (coolant sender)
+except a multimeter and, where noted, a bench supply. Each step gates the next —
+**do not proceed past a failure**, and do not connect the Waveshare module until
+every item in 13.1 passes. 13.2 covers validation that genuinely needs the
+module or a downstream device connected.
 
-1. **Unpowered:** confirm 45 kΩ across the coil divider (R10+R11+R12) with a multimeter.
-2. **Ribbon orientation:** with nothing powered, probe continuity from carrier
-   board ground to the Waveshare end. Grounds must appear on pins
-   **6, 9, 14, 20, 25, 30, 34, 39**. Any other pattern means the cable is reversed.
-3. **Opto chain:** inject 12 V at the D5 cathode node. GPIO47 should swing from
-   3.3 V to below 0.4 V.
-4. **Coolant:** substitute a 730 Ω resistor for the sender — expect ~2007 mV / 25 °C.
-5. **In-car RPM:** cross-reference against the 123ignition Tune+ Bluetooth app.
+### 13.1 Carrier-board-only bring-up
+
+#### Phase A — Unpowered (no battery, no bench supply, nothing plugged into J1/J3/J4/J5/J8)
+
+1. **Visual inspection.** Under magnification: no solder bridges or cold joints,
+   especially the fine-pitch parts (U2/U6 optos, U4/U5 level shifters, Q1
+   P-FET, U3 PROFET). Confirm polarized parts (C2/C6 electrolytics, D2/D5/D6/D7/D8,
+   Q1) match silkscreen orientation. No debris or solder balls that could bridge
+   adjacent pads.
+2. **Battery input not shorted.** Measure resistance from J2 (Battery+) to GND.
+   This should read as a real load, not a dead short (near 0 Ω) — a short here,
+   before any power is ever applied, means investigate before going further.
+   > No exact expected value is documented for this measurement — judge it as
+   > "clearly not a short," not against a specific number.
+3. **Coil divider:** confirm **45 kΩ** across R10+R11+R12 in series (§5, §13
+   existing check).
+4. **PROFET safe-state pull-downs (§2's safe-state guarantee, verified in
+   copper).** With nothing driving them:
+   - GPIO51/IN net (J3 pin 29) to GND should read **~10 kΩ** (R14).
+   - GPIO49/DEN net (J3 pin 26) to GND should read **~10 kΩ** (R17).
+
+   If either reads as a short or as open/very high resistance, the safe-state
+   guarantee this whole design leans on is not actually present on this board —
+   stop and investigate before ever connecting the module or a heater load.
+5. **Current-sense resistor present.** GPIO21/IS net (J3 pin 11) to GND should
+   read close to **8.2 kΩ** (R8) — confirms R8 is populated and correctly
+   valued, not shorted or missing.
+6. **Coolant divider not shorted.** With no sender connected, the coolant node
+   (R1/R15 junction, feeding J3 pin 13) should not read a direct short to
+   either 3V3 or GND.
+7. **Headlight divider present.** R20+R19 in series (J1.1 towards the opto LED)
+   should read close to **3.3 kΩ** (1k65 + 1k65).
+8. **Ribbon orientation** (existing check): probe continuity from carrier board
+   ground to the Waveshare-end pins. Grounds must appear on pins
+   **6, 9, 14, 20, 25, 30, 34, 39**. Any other pattern means the cable is
+   reversed — do not plug it into the module like this.
+
+#### Phase B — Powered, carrier board still alone (battery+ to J2; module, AFR heater, GPS, headlight, and coolant sender all still disconnected)
+
+9. **Reverse-polarity path conducts correctly.** Apply nominal battery voltage
+   (12 V, negative earth) to J2. Confirm /12v+ appears downstream of Q1 at
+   close to input voltage (minus Q1's small Rds(on) drop). Do not deliberately
+   reverse the input to test the protection path repeatedly — D2's TVS clamp
+   is there for a genuine miswiring fault, not for routine bench abuse.
+10. **F2 (7.5 A) intact** — voltage present downstream of F2 with the above
+    applied.
+11. **F1 (5 A) intact and U3 VS powered** — confirm U3 pin (VS) sees /12v+.
+12. **External buck output.** Confirm a clean ~5 V at J6/J7 (feeding J3.2/J3.4).
+    > This project doesn't document the buck module's exact output tolerance —
+    > check the reading against the J2D25K2405's own datasheet spec (typically
+    > a few % around 5 V), not an assumed number.
+13. **AFR heater output is OFF with nothing driving it — the critical check.**
+    With 12 V applied and the Waveshare module still **not connected** (so
+    GPIO51/IN is undriven, sitting at R14's pulled-down LOW), confirm **no
+    voltage appears at J4.1**. This is the direct, real-hardware confirmation
+    that the safe-state guarantee in §2 actually holds on this physical board
+    under real power, before anything capable of drawing current is ever
+    connected to it. This must pass before connecting an AFR heater load.
+
+If every item above passes, the carrier board is safe to connect to the
+Waveshare module. Follow the init order in §11 once assembled.
+
+### 13.2 With the module (or other downstream device) connected
+
+14. **Opto chain:** inject 12 V at the D5 cathode node. GPIO47 should swing from
+    3.3 V to below 0.4 V.
+15. **Coolant:** substitute a 730 Ω resistor for the sender — expect ~2007 mV / 25 °C.
+16. **In-car RPM:** cross-reference against the 123ignition Tune+ Bluetooth app.
 
 ---
 

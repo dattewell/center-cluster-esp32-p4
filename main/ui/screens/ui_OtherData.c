@@ -28,15 +28,15 @@ ui_OtherData = lv_obj_create(NULL);
 lv_obj_remove_flag( ui_OtherData, LV_OBJ_FLAG_PRESS_LOCK | LV_OBJ_FLAG_SCROLLABLE );    /// Flags
 lv_obj_set_style_bg_color(ui_OtherData, lv_color_hex(0x000000), LV_PART_MAIN | LV_STATE_DEFAULT );
 lv_obj_set_style_bg_opa(ui_OtherData, 255, LV_PART_MAIN| LV_STATE_DEFAULT);
+lv_obj_set_style_bg_image_src( ui_OtherData, &ui_img_tach_background_800_png, LV_PART_MAIN | LV_STATE_DEFAULT );
 
 ui_Image1 = lv_image_create(ui_OtherData);
-lv_image_set_src(ui_Image1, &ui_img_gauge_png);
-lv_obj_set_width( ui_Image1, LV_SIZE_CONTENT);  /// 800
-lv_obj_set_height( ui_Image1, LV_SIZE_CONTENT);   /// 800
-lv_obj_set_x( ui_Image1, -1 );
-lv_obj_set_y( ui_Image1, 0 );
+lv_image_set_src(ui_Image1, &ui_img_gaugeoutline_png);
+lv_obj_set_width( ui_Image1, LV_SIZE_CONTENT);  /// 1
+lv_obj_set_height( ui_Image1, LV_SIZE_CONTENT);   /// 1
 lv_obj_set_align( ui_Image1, LV_ALIGN_CENTER );
-lv_obj_remove_flag( ui_Image1, LV_OBJ_FLAG_PRESS_LOCK | LV_OBJ_FLAG_CLICK_FOCUSABLE | LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SNAPPABLE | LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_SCROLL_ELASTIC | LV_OBJ_FLAG_SCROLL_MOMENTUM | LV_OBJ_FLAG_SCROLL_CHAIN );    /// Flags
+lv_obj_add_flag( ui_Image1, LV_OBJ_FLAG_CLICKABLE );   /// Flags
+lv_obj_remove_flag( ui_Image1, LV_OBJ_FLAG_SCROLLABLE );    /// Flags
 
 ui_AfrV = lv_label_create(ui_OtherData);
 lv_obj_set_width( ui_AfrV, LV_SIZE_CONTENT);  /// 1
@@ -114,7 +114,7 @@ lv_obj_set_x( ui_TimeV, 4 );
 lv_obj_set_y( ui_TimeV, 1 );
 lv_obj_set_align( ui_TimeV, LV_ALIGN_CENTER );
 lv_label_set_text(ui_TimeV,"16:45");
-lv_obj_set_style_text_color(ui_TimeV, lv_color_hex(0xF80303), LV_PART_MAIN | LV_STATE_DEFAULT );
+lv_obj_set_style_text_color(ui_TimeV, lv_color_hex(0xB5B5B5), LV_PART_MAIN | LV_STATE_DEFAULT );
 lv_obj_set_style_text_opa(ui_TimeV, 255, LV_PART_MAIN| LV_STATE_DEFAULT);
 lv_obj_set_style_text_align(ui_TimeV, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN| LV_STATE_DEFAULT);
 lv_obj_set_style_text_font(ui_TimeV, &lv_font_montserrat_40, LV_PART_MAIN| LV_STATE_DEFAULT);

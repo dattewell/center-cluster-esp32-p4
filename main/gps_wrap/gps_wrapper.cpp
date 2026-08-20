@@ -1,11 +1,23 @@
 #include <string.h>
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
 #include "TinyGPS++.h"
 #include "gps_wrapper.h"
 
 static const char *TAG_GPS = "GPS_SENSOR";
 
 static TinyGPSPlus gps;
+
+// Guards every access to `gps` above. gps_encode_char() (the writer) runs on
+// gps_task, now pinned to core 1; several getters here (gps_has_fix() in
+// particular) are read every 10ms by gauge_timer, which runs on taskLVGL,
+// pinned to core 0 - a genuine cross-core race with no synchronization
+// before this. A plain spinlock is enough since every critical section below
+// is a short, non-blocking TinyGPS++ call with no I/O in it (same reasoning
+// as main.c's g_gauge_data_mux). Does NOT cover the UBX parser state below -
+// gps_ubx_feed_byte()/gps_ubx_query_chip_info() are only ever called from
+// gps_task, so that state never crosses tasks.
+static portMUX_TYPE gps_mux = portMUX_INITIALIZER_UNLOCKED;
 
 // Minimal streaming UBX frame parser, run alongside the NMEA parser on the
 // same raw byte stream. It only exists to catch a UBX-MON-VER (class 0x0A,
@@ -59,7 +71,9 @@ extern "C" {
 
 void gps_encode_char(char c){
     // Feed one raw NMEA byte from the UART stream into TinyGPS++.
+    taskENTER_CRITICAL(&gps_mux);
     gps.encode(c);
+    taskEXIT_CRITICAL(&gps_mux);
 }
 
 /* =======================
@@ -67,13 +81,17 @@ void gps_encode_char(char c){
    ======================= */
 
 int gps_speed_updated(void){
-    return gps.speed.isUpdated();
+    taskENTER_CRITICAL(&gps_mux);
+    int updated = gps.speed.isUpdated();
+    taskEXIT_CRITICAL(&gps_mux);
+    return updated;
 }
 
 float gps_get_speed_mph(void){
-    if (gps.speed.isValid())
-        return gps.speed.mph();
-    return 0.0f;
+    taskENTER_CRITICAL(&gps_mux);
+    float mph = gps.speed.isValid() ? gps.speed.mph() : 0.0f;
+    taskEXIT_CRITICAL(&gps_mux);
+    return mph;
 }
 
 /* =======================
@@ -83,20 +101,24 @@ float gps_get_speed_mph(void){
 bool gps_has_fix(void){
     // Treat stale locations as no fix so the UI does not keep showing old data
     // after GPS reception drops out.
-    return gps.location.isValid() &&
-           gps.location.age() < 2000;
+    taskENTER_CRITICAL(&gps_mux);
+    bool fix = gps.location.isValid() && gps.location.age() < 2000;
+    taskEXIT_CRITICAL(&gps_mux);
+    return fix;
 }
 
 int gps_sats_used(void){
-    if (gps.satellites.isValid())
-        return gps.satellites.value();
-    return 0;
+    taskENTER_CRITICAL(&gps_mux);
+    int sats = gps.satellites.isValid() ? gps.satellites.value() : 0;
+    taskEXIT_CRITICAL(&gps_mux);
+    return sats;
 }
 
 float gps_hdop(void){
-    if (gps.hdop.isValid())
-        return gps.hdop.hdop();
-    return -1.0f;
+    taskENTER_CRITICAL(&gps_mux);
+    float hdop = gps.hdop.isValid() ? gps.hdop.hdop() : -1.0f;
+    taskEXIT_CRITICAL(&gps_mux);
+    return hdop;
 }
 
 /* =======================
@@ -104,24 +126,37 @@ float gps_hdop(void){
    ======================= */
 
 bool gps_location_updated(void){
-    return gps.location.isUpdated();
+    taskENTER_CRITICAL(&gps_mux);
+    bool updated = gps.location.isUpdated();
+    taskEXIT_CRITICAL(&gps_mux);
+    return updated;
 }
 
 bool gps_location_valid(void){
-    return gps.location.isValid();
+    taskENTER_CRITICAL(&gps_mux);
+    bool valid = gps.location.isValid();
+    taskEXIT_CRITICAL(&gps_mux);
+    return valid;
 }
 
 double gps_get_lat(void){
-    return gps.location.lat();
+    taskENTER_CRITICAL(&gps_mux);
+    double lat = gps.location.lat();
+    taskEXIT_CRITICAL(&gps_mux);
+    return lat;
 }
 
 double gps_get_lon(void){
-    return gps.location.lng();
+    taskENTER_CRITICAL(&gps_mux);
+    double lon = gps.location.lng();
+    taskEXIT_CRITICAL(&gps_mux);
+    return lon;
 }
 float gps_get_course_deg(void){
-    if (gps.course.isValid())
-        return gps.course.deg();
-    return 0.0f;
+    taskENTER_CRITICAL(&gps_mux);
+    float deg = gps.course.isValid() ? gps.course.deg() : 0.0f;
+    taskEXIT_CRITICAL(&gps_mux);
+    return deg;
 }
 
 /* =======================
@@ -129,35 +164,59 @@ float gps_get_course_deg(void){
    ======================= */
 
 bool gps_time_valid(void){
-    return gps.time.isValid();
+    taskENTER_CRITICAL(&gps_mux);
+    bool valid = gps.time.isValid();
+    taskEXIT_CRITICAL(&gps_mux);
+    return valid;
 }
 
 int gps_get_hour(void){
-    return gps.time.isValid() ? gps.time.hour() : -1;
+    taskENTER_CRITICAL(&gps_mux);
+    int hour = gps.time.isValid() ? gps.time.hour() : -1;
+    taskEXIT_CRITICAL(&gps_mux);
+    return hour;
 }
 
 int gps_get_minute(void){
-    return gps.time.isValid() ? gps.time.minute() : -1;
+    taskENTER_CRITICAL(&gps_mux);
+    int minute = gps.time.isValid() ? gps.time.minute() : -1;
+    taskEXIT_CRITICAL(&gps_mux);
+    return minute;
 }
 
 int gps_get_second(void){
-    return gps.time.isValid() ? gps.time.second() : -1;
+    taskENTER_CRITICAL(&gps_mux);
+    int second = gps.time.isValid() ? gps.time.second() : -1;
+    taskEXIT_CRITICAL(&gps_mux);
+    return second;
 }
 
 bool gps_date_valid(void){
-    return gps.date.isValid();
+    taskENTER_CRITICAL(&gps_mux);
+    bool valid = gps.date.isValid();
+    taskEXIT_CRITICAL(&gps_mux);
+    return valid;
 }
 
 int gps_get_year(void){
-    return gps.date.isValid() ? gps.date.year() : -1;
+    taskENTER_CRITICAL(&gps_mux);
+    int year = gps.date.isValid() ? gps.date.year() : -1;
+    taskEXIT_CRITICAL(&gps_mux);
+    return year;
 }
 
 int gps_get_month(void){
-    return gps.date.isValid() ? gps.date.month() : -1;
+    taskENTER_CRITICAL(&gps_mux);
+    int month = gps.date.isValid() ? gps.date.month() : -1;
+    taskEXIT_CRITICAL(&gps_mux);
+    return month;
 }
 
 int gps_get_day(void){
-    return gps.date.isValid() ? gps.date.day() : -1;
+    taskENTER_CRITICAL(&gps_mux);
+    int day = gps.date.isValid() ? gps.date.day() : -1;
+    taskEXIT_CRITICAL(&gps_mux);
+    return day;
 }
 
 /* =======================

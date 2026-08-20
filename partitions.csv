@@ -3,5 +3,16 @@
 nvs,      data, nvs,      0x9000,  0x6000,
 phy_init, data, phy,      0xf000,  0x1000,
 coredump, data, coredump, ,        1M,
-factory,  app,  factory,  ,        8M,
+# Grown 8M -> 10M -> 14M (2026-08-17, same day, two re-exports): SquareLine
+# keeps adding large uncompressed 800x800 RGB888 images as this UI design
+# actively evolves (each ~1.83MB) - 10M fit the second round with 0% free
+# and an explicit "nearly full" warning, which would have broken on the very
+# next asset added. 14M gives real headroom instead of chasing this
+# incrementally every re-export. 32MB flash chip has ~16MB genuinely
+# unallocated beyond nvs+phy_init+coredump+factory+storage below, so this
+# grows into free space rather than shrinking storage (confirmed unused in
+# code, but not this fix's call to reclaim). Shifts storage's auto-computed
+# offset - needs a full `idf.py erase-flash` once, not an incremental flash,
+# same as when coredump was added.
+factory,  app,  factory,  ,        14M,
 storage,  data, spiffs,   ,        7M,
