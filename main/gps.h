@@ -7,6 +7,11 @@
 #define GPS_RX_PIN        29
 #define GPS_UART_NUM      UART_NUM_3
 #define GPS_TX_PIN        28
+// CLAUDE.md Sec.8 documents 9600 as "u-blox M10 default; confirm against
+// your module" - explicitly unverified. Reverted to 38400 (2026-09-20) after
+// bench testing at 9600 produced steady, correctly-sized but garbled bytes
+// (a classic baud-mismatch signature - real NMEA content, wrong sample
+// rate), confirming this specific module is actually configured for 38400.
 #define GPS_BAUD_RATE     38400
 #define GPS_BUF_SIZE      1024
 

@@ -115,28 +115,46 @@ static int sample_avg_adc1_mv(adc_channel_t adc_channel, int samples) {
 static pcnt_unit_handle_t rpm_pcnt_unit = NULL;
 
 void rpm_pcnt_init(void) {
+    // Counter can hold -1..30000 pulses before wrapping - far more headroom
+    // than any real reading between two rpm_read_and_reset() calls needs.
     pcnt_unit_config_t unit_config = {
         .high_limit = 30000,
         .low_limit = -1,
     };
+    // Allocates the actual PCNT hardware unit that does the counting.
     ESP_ERROR_CHECK(pcnt_new_unit(&unit_config, &rpm_pcnt_unit));
 
+    // Tells the hardware to ignore any pulse shorter than 1000ns (1us) - a
+    // hardware-level debounce so electrical noise on the signal can't be
+    // miscounted as real ignition pulses.
     pcnt_glitch_filter_config_t filter_config = {
         .max_glitch_ns = 1000,  // ignore sub-microsecond noise glitches
     };
+    // Applies that glitch filter to the unit just created.
     ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(rpm_pcnt_unit, &filter_config));
 
+    // Picks which GPIO the counter watches for edges; level_gpio_num = -1
+    // means "not gated by a second control pin", just count on that one pin.
     pcnt_chan_config_t chan_config = {
         .edge_gpio_num = RPM_PULSE_GPIO,
         .level_gpio_num = -1,
     };
     pcnt_channel_handle_t chan = NULL;
+    // Creates a counting "channel" on the unit, wired to the GPIO above.
     ESP_ERROR_CHECK(pcnt_new_channel(rpm_pcnt_unit, &chan_config, &chan));
+    // Configures what an edge actually does: do nothing (HOLD) on the
+    // signal's rising edge, and count up (INCREASE) on its falling edge -
+    // per CLAUDE.md Sec.5, the signal idles HIGH and the opto pulls it LOW
+    // on each spark, so the falling edge is the actual spark event (the
+    // rising edge is just the pulse ending, not precisely timed).
     ESP_ERROR_CHECK(pcnt_channel_set_edge_action(chan,
-        PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_HOLD));
+        PCNT_CHANNEL_EDGE_ACTION_HOLD, PCNT_CHANNEL_EDGE_ACTION_INCREASE));
 
+    // Powers on the PCNT unit so it's ready to count.
     ESP_ERROR_CHECK(pcnt_unit_enable(rpm_pcnt_unit));
+    // Zeroes the count so old/startup noise isn't included in the first reading.
     ESP_ERROR_CHECK(pcnt_unit_clear_count(rpm_pcnt_unit));
+    // Starts the unit actually counting incoming pulses.
     ESP_ERROR_CHECK(pcnt_unit_start(rpm_pcnt_unit));
 }
 
@@ -151,6 +169,13 @@ static int rpm_read_and_reset(void) {
     int count = 0;
     pcnt_unit_get_count(rpm_pcnt_unit, &count);
     pcnt_unit_clear_count(rpm_pcnt_unit);
+
+    // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed working.
+    // Prints the raw PCNT count every sample regardless of value, unlike the
+    // rpm= log in adc_task which only logs on change - if count never leaves
+    // 0 while the engine runs, that's a hardware-side signal problem (GPIO47
+    // never toggling), not a firmware one.
+    ESP_LOGI("RPM_RAW", "raw_pcnt_count=%d elapsed_us=%lld", count, (long long)elapsed_us);
 
     if (count <= 0 || elapsed_us <= 0) return 0;
 
@@ -230,6 +255,13 @@ void adc_task(void *arg) {
         if (now_ms - last_rpm_ms >= RPM_SAMPLE_MS) {
             last_rpm_ms = now_ms;
             int rpm = rpm_read_and_reset();
+            // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed
+            // working. Unconditional (unlike the dedup'd rpm= log below,
+            // which only prints on change and so would print exactly once
+            // if rpm is stuck at 0) - confirms every cycle whether demo mode
+            // is gating the write to the shared gauge data (it shouldn't be,
+            // if you're seeing real 0 on the dash and not a demo sweep).
+            ESP_LOGI("RPM_RAW", "computed_rpm=%d g_demo_mode=%d", rpm, (int)g_demo_mode);
             if (!g_demo_mode) {
                 gauge_data_set_rpm(rpm);
             }
@@ -267,6 +299,14 @@ void update_water_temp(float new_value, bool valid) {
 void update_rpm(int rpm) {
     int16_t rpm_angle = (int16_t)(RPM_NEEDLE_ANGLE_0RPM +
         (int32_t)rpm * (RPM_NEEDLE_ANGLE_MAX_RPM - RPM_NEEDLE_ANGLE_0RPM) / RPM_DIAL_MAX_RPM);
+    // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed working.
+    // Runs on the display side (gauge_timer, taskLVGL/core0) rather than
+    // adc_task (core1) - confirms the value actually crosses the core
+    // boundary intact, and that ui_RpmD is still the widget type
+    // set_needle_rotation() expects (in case a SquareLine re-export changed
+    // it again since the last fix).
+    ESP_LOGI("RPM_RAW", "update_rpm received=%d angle=%d is_image=%d",
+             rpm, rpm_angle, (int)lv_obj_check_type(ui_RpmD, &lv_image_class));
     gauge_channel_t ch = { .value_label = ui_RpmV, .mirror_label = NULL, .needle = ui_RpmD, .log_tag = "RPM", .angle_min = RPM_NEEDLE_ANGLE_0RPM, .angle_max = RPM_NEEDLE_ANGLE_MAX_RPM, .decimals = 0 };
     update_gauge_channel(&ch, rpm, rpm_angle);
 }
