@@ -2,10 +2,11 @@
 # Espressif IoT Development Framework (ESP-IDF) 5.4.0 Project Minimal Configuration
 #
 CONFIG_IDF_TARGET="esp32p4"
-# Board uses ESP32-P4 silicon revision v1.3; the >=3.0 minimum-rev default
-# produces a bootloader that refuses to flash onto this chip.
-CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
-CONFIG_ESP32P4_REV_MIN_100=y
+# Built for ESP32-P4 silicon v3.x (replacement Waveshare module is v3.2,
+# 2026-10). IDF's default when CONFIG_ESP32P4_SELECTS_REV_LESS_V3 is unset is
+# REV_MIN_301 (v3.1..v3.99). The original module was v1.3 and needed
+# CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y + CONFIG_ESP32P4_REV_MIN_100=y instead -
+# one image can't cover both, the bootloader refuses a mismatched revision.
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
@@ -23,8 +24,15 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 # and what SquareLine Studio's generated ui.c asserts. Mismatched depth corrupts
 # every rendered frame since nothing in the display pipeline converts between them.
 CONFIG_LV_COLOR_DEPTH_16=y
-# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM is not set
-# Disabled (2026-08-12): with it enabled, LVGL 9.5's IRAM footprint pushes this
+CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y
+# Re-enabled (2026-10-29) after moving to ESP32-P4 v3.x silicon: the v3 build
+# doesn't use the rev<3.0 --enable-non-contiguous-regions linker path at all,
+# so the toolchain bug below no longer applies. Verified genuine, not another
+# false pass: lv_draw_sw_blend_color_to_rgb565 / lv_color_16_16_mix /
+# lv_memcpy link at 0x4ff4xxxx (internal SRAM), DIRAM 84% used (~84 KB free).
+# If this project is ever built for a v1.x module again, this must go back off.
+#
+# History - disabled (2026-08-12) on v1.3 silicon: with it enabled, LVGL 9.5's IRAM footprint pushes this
 # build past the point where the esp32p4 rev<3.0 --enable-non-contiguous-regions
 # linker path is needed, and that path has a toolchain bug (esp-14.2.0_20251107)
 # that discards sections instead of placing them - see main/idf_component.yml's
@@ -123,3 +131,10 @@ CONFIG_LV_MEM_SIZE_KILOBYTES=200
 # (128 on this chip). Kept in sync with lv_conf.h's own copy of the same
 # value, which the rest of LVGL's draw pipeline does read.
 CONFIG_LV_DRAW_BUF_ALIGN=128
+
+# Waveshare BSP 3.x (2026-10-29): bsp_display_start_with_config() in main.c
+# uses ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_FULL, which needs 3 DPI panel
+# frame buffers. The BSP 0.0.1-era sdkconfig carried over 1, so the adapter's
+# frame-buffer request failed (boot loop). The frame buffers live in PSRAM
+# (800x800 RGB565 = 1.28 MB each, 32 MB available).
+CONFIG_BSP_LCD_DPI_BUFFER_NUMS=3

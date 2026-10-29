@@ -17,9 +17,23 @@ conversation disagrees with this file, **this file is correct and the other
 source is stale**. Do not reconcile a conflict by averaging, by preferring the
 code, or by treating a remembered decision as evidence. Change the firmware.
 
-Every pin in §2 was read directly from the `Net-(J3-nn)` assignments in
-`DashRPM.kicad_pcb`. If you have file access, verify against that rather than
-against any prose description.
+The current design is **DashRPM v2** (`DashRPM v2.kicad_pcb`, hierarchical
+schematic `DashRPM v2.kicad_sch` + `power` / `rpm` / `temperature` /
+`LightSense` sheets). The original v1 board (`DashRPM.kicad_pcb`) is in git
+history only. If you have file access, verify against the v2 files rather
+than against any prose description.
+
+> **⚠ UNVERIFIED — J3 mating on v2.** In v2, J3 moved to the **bottom side
+> (B.Cu)** and every odd/even net pair is swapped relative to the connector's
+> own pin labels (1↔2, 3↔4 … 39↔40). For example, pad 1 is labelled `3V3` but
+> carries **+5V**. That is only correct if the connectors meet face-to-face
+> (which swaps rows). With a straight pin-1-to-pin-1 ribbon it would put 5V on
+> the module's 3.3V and SDA pins and ground GPIO20/48/49/51. **Do the §13
+> step 8 continuity check before connecting a module to a v2 board.**
+>
+> The GPIO numbers in §2 are the **module-side** assignments. They are
+> unchanged from v1 and hold for v2 *provided* the mating delivers the module
+> pin numbers shown there.
 
 ---
 
@@ -36,7 +50,7 @@ against any prose description.
 **Power topology**
 
 ```
-Battery+ ──> J2 ──> F2 (7.5A) ──┬── D2 (5KP24CA TVS) ── GND
+Battery+ ──> J2 ──> F2 (5A) ────┬── D2 (5KP24CA TVS) ── GND
                                 └── Q1 (SQD50P04 P-FET, reverse polarity)
                                       └── /12v+ ──┬── J7 ──> external buck (J2D25K2405, 8–36V in, 5V 5A out)
                                                   │                              │
@@ -55,6 +69,10 @@ The carrier board draws ~38 mA worst case from it (GPS + pull-ups).
 All GPIO reach the ESP32-P4 through connector J3. Verified against the
 ESP32-P4 datasheet: ADC is multiplexed onto GPIO16–23 (ADC1) and GPIO49–54 (ADC2).
 **No pin used here is a strapping pin** (those are GPIO34–38).
+
+"J3 pin" below is the **module-side** (Waveshare / Pi-header) pin number. On
+the v2 carrier the matching J3 pad is the other pin of the same pair (see the
+§0 warning).
 
 | GPIO | J3 pin | Direction | Function | Notes |
 |---|---|---|---|---|
@@ -240,31 +258,51 @@ after enabling DEN or changing the load before trusting a reading.
 
 ## 5. RPM from ignition coil (GPIO47)
 
-### Circuit
+### Circuit (v2 — `rpm.kicad_sch`)
 
 ```
-COIL1.1 (coil negative, 0–400V) ──[ R10 15k ]──[ R11 15k ]──[ R12 15k ]──┬── D5 15V zener ── GND
-                                                                         │
-                                                                    [ R13 2k7 ]
-                                                                         │
-                          ┌──────────────────────────────────────────────┤
-                     [ R23 1k ]                                     U2 H11L1 LED
-                          │                                              │
-                         GND                                            GND
+J10.1 (coil negative, 0–400V) ──[ R10 15k ]──[ R11 15k ]──[ R12 15k ]──┬── D5 BZT52C15 (15V) ── GND
+                                                                       ├── C9 1nF ── GND
+                                                                       └──[ R24 10k ]──┬── Q2 gate (BSS138)
+                                                                                       ├── D9 BZT52C15 (15V) ── GND
+                                                                                       └──[ R25 12k ]── GND
 
-U2 output (open collector) ──┬── GPIO47
-                             ├── R5 4k7 pull-up to 3V3
-                             └── C19 4.7nF ── GND
++5V ──[ R13 390R ]── U2.1 (LED anode)
+                     U2.2 (LED cathode) ── Q2 drain ;  Q2 source ── GND
+U2.6 VCC ── +5V ;  U2.5 GND
+
+U2.4 output (open collector) ──┬── GPIO47
+                               ├── R5 4k7 pull-up to 3V3
+                               └── C19 4.7nF ── GND
 ```
+
+U2 is an **H11L1SR2M** (Schmitt-trigger logic opto). It needs VCC (pin 6, from
++5V) to switch; its output goes **LOW when the LED is on**. v1 drove the LED
+straight from the divider (R13 2k7, R23 1k); v2 drives it from +5V through
+R13 = 390 Ω, switched by Q2.
 
 ### Signal behaviour
 
-- **Idle (between sparks):** coil negative sits at battery voltage. R23 holds the
-  opto LED at ~0.01 mA — **hard off**. GPIO47 reads **HIGH**.
-- **Spark:** flyback drives coil negative to 300–400 V. D5 clamps the divider node
-  at 15 V, R13 delivers ~3.85 mA to the LED. GPIO47 pulled **LOW**.
+Q2 turns on once its gate passes its threshold. The BSS138 Vgs(th) is 0.8–1.5 V,
+which corresponds to roughly **4.5–8.4 V on the coil negative**.
 
-**Trigger on the FALLING edge.**
+- **Coil negative at battery voltage** (ignition on and engine stopped, or after
+  the spark when the coil is not charging): the gate sits at about 2.3 V, so Q2
+  is on, the LED is on and **GPIO47 reads LOW**.
+- **Dwell** (ignition module conducting, coil negative near 0–2 V): Q2 is off and
+  **GPIO47 reads HIGH**.
+- **Spark:** the coil negative flies back to 300–400 V. D5 and D9 clamp, Q2 turns
+  on and **GPIO47 goes LOW**. This falling edge marks the spark.
+
+> **⚠ Calculated, not bench-verified.** These levels come from the resistor
+> values and the BSS138 datasheet threshold. Confirm the waveform with a scope.
+
+There is **one falling edge per spark** (dwell → spark). **Trigger on the
+FALLING edge.**
+
+Ringing after the spark swings the coil negative around battery voltage. It
+can cross the ~4.5–8.4 V threshold and add extra edges, which makes the
+blanking below essential on v2.
 
 ### RPM calculation
 
@@ -309,12 +347,14 @@ is Schmitt-triggered so this is clean, but do not expect sub-microsecond edges.
 ## 6. Headlight sense (GPIO50)
 
 ```
-J1.1 (headlight 12V) ──[ R20 1k65 ]──[ R19 1k65 ]──> U6 H11L1 LED ── GND
-                       └── D6 SMBJ33A TVS ── GND
+J1.1 (headlight 12V) ──[ R20 1k65 ]──[ R19 1k65 ]──┬──> U6.1 H11L1 LED anode ;  U6.2 cathode ── GND
+                       └── D6 SMBJ33A TVS ── GND    └── D11 1N4148 (cathode here, anode GND):
+                                                        reverse protection across the LED
+U6.6 VCC ── +5V ;  U6.5 GND
 
-U6 output (open collector) ──┬── GPIO50
-                             ├── R18 4k7 pull-up to 3V3
-                             └── C17 ── GND
+U6.4 output (open collector) ──┬── GPIO50
+                               ├── R18 4k7 pull-up to 3V3
+                               └── C17 100nF ── GND
 ```
 
 | Headlights | LED current | GPIO50 |
@@ -533,87 +573,70 @@ adc_oneshot_chan_cfg_t cfg = {
 | 5 V through J3 is limited to **~2 A** | Two contacts at 1 A each, not the buck's 5 A |
 | RPM needs **2 ms blanking** | Ignition ringing produces multiple edges per spark |
 | GPS lines have **no series protection** | Treat a GPS cable fault as able to reach the ESP32 directly |
+| **v2 J3 is on the bottom side with odd/even pairs swapped** | With the wrong mating it puts 5V on the module's 3.3V pin. Do the §13 step 8 check before connecting a module (see §0) |
+| **Never put 12 V (or anything above 3.3 V) on a J3 signal pin** | ESP32 GPIOs are 3.3 V logic. A 12 V probe touched onto GPIO47 during RPM bench testing killed a Waveshare module (2026-10) |
 
 ---
 
 ## 13. Bench validation
 
-Two phases: **13.1** is carrier-board-only — nothing connected to J1 (headlight),
-J3 (Waveshare module), J4 (AFR heater load), J5 (GPS), or J8 (coolant sender)
-except a multimeter and, where noted, a bench supply. Each step gates the next —
-**do not proceed past a failure**, and do not connect the Waveshare module until
-every item in 13.1 passes. 13.2 covers validation that genuinely needs the
-module or a downstream device connected.
+Written so it can be followed with nothing but a multimeter, a 12 V bench
+supply (or a car battery with an inline fuse), and a few short wires. Every
+probe point is a connector terminal, a test point (TP1–TP5), or the two metal
+ends of a part whose name (R14, F1 …) is printed next to it on the board.
+Expected values were checked against the v2 PCB netlist.
 
-### 13.1 Carrier-board-only bring-up
+Two phases: **13.1** is the carrier board on its own. **13.2** needs the
+Waveshare module plugged in. Each step gates the next. **If a step fails,
+stop.** Don't carry on past it, and don't connect the Waveshare module until
+every step in 13.1 has passed.
 
-#### Phase A — Unpowered (no battery, no bench supply, nothing plugged into J1/J3/J4/J5/J8)
+### Multimeter basics (read once)
 
-1. **Visual inspection.** Under magnification: no solder bridges or cold joints,
-   especially the fine-pitch parts (U2/U6 optos, U4/U5 level shifters, Q1
-   P-FET, U3 PROFET). Confirm polarized parts (C2/C6 electrolytics, D2/D5/D6/D7/D8,
-   Q1) match silkscreen orientation. No debris or solder balls that could bridge
-   adjacent pads.
-2. **Battery input not shorted.** Measure resistance from J2 (Battery+) to GND.
-   This should read as a real load, not a dead short (near 0 Ω) — a short here,
-   before any power is ever applied, means investigate before going further.
-   > No exact expected value is documented for this measurement — judge it as
-   > "clearly not a short," not against a specific number.
-3. **Coil divider:** confirm **45 kΩ** across R10+R11+R12 in series (§5, §13
-   existing check).
-4. **PROFET safe-state pull-downs (§2's safe-state guarantee, verified in
-   copper).** With nothing driving them:
-   - GPIO51/IN net (J3 pin 29) to GND should read **~10 kΩ** (R14).
-   - GPIO49/DEN net (J3 pin 26) to GND should read **~10 kΩ** (R17).
+| Item | How |
+|---|---|
+| **Black lead** | Always in the socket marked **COM** |
+| **Red lead** | Always in the socket marked **VΩ** (sometimes **V Ω mA**). **Never** in the **10A** / **A** socket for these tests. Measuring volts with the red lead in the amps socket shorts the supply |
+| **Resistance** | Dial on **Ω**. Auto-range, or the **20k** range (use **200k** for step 3). **Power must be off**, with nothing connected to J2 |
+| **DC volts** | Dial on **V⎓** (straight line, not the wavy **V~**). Auto-range, or the **20 V** range |
+| **Continuity** | Dial on the **beep / sound-wave** symbol (often shared with the diode symbol). Touch the probes together first to hear the beep |
+| **"OL" or "1"** on the display | Open circuit, or too high for the range. For a "must not be shorted" check this is a pass |
+| **A number that keeps climbing** in Ω mode | A large capacitor charging from the meter. That's normal, and it means "not shorted" |
+| **Ground (GND)** | Every GND on the board is the same point. The easiest is the **−** screw terminal of **J2 (12V+ IN)**. Clip the black lead there with a crocodile clip and leave it for most of the tests |
 
-   If either reads as a short or as open/very high resistance, the safe-state
-   guarantee this whole design leans on is not actually present on this board —
-   stop and investigate before ever connecting the module or a heater load.
-5. **Current-sense resistor present.** GPIO21/IS net (J3 pin 11) to GND should
-   read close to **8.2 kΩ** (R8) — confirms R8 is populated and correctly
-   valued, not shorted or missing.
-6. **Coolant divider not shorted.** With no sender connected, the coolant node
-   (R1/R15 junction, feeding J3 pin 13) should not read a direct short to
-   either 3V3 or GND.
-7. **Headlight divider present.** R20+R19 in series (J1.1 towards the opto LED)
-   should read close to **3.3 kΩ** (1k65 + 1k65).
-8. **Ribbon orientation** (existing check): probe continuity from carrier board
-   ground to the Waveshare-end pins. Grounds must appear on pins
-   **6, 9, 14, 20, 25, 30, 34, 39**. Any other pattern means the cable is
-   reversed — do not plug it into the module like this.
+**Connector pins used below.** Pin 1 is the terminal nearest the square pad /
+pin-1 mark on the silkscreen.
 
-#### Phase B — Powered, carrier board still alone (battery+ to J2; module, AFR heater, GPS, headlight, and coolant sender all still disconnected)
+| Connector | Pin 1 | Pin 2 | Pin 3 | Pin 4 |
+|---|---|---|---|---|
+| J2 **12V+ IN** | + (battery) | − GND | | |
+| J7 **12V+ Buck** (out to buck) | + 12 V | − GND | | |
+| J6 **5V+ Buck** (in from buck) | + 5 V | − GND | | |
+| J10 **Coil** | SIG (coil −) | − GND | | |
+| J1 **Headlight** | SIG (Light) | − GND | | |
+| J8 **Temperature** | SIG (sender) | − GND | | |
+| J5 **GPS** | **+3.3 V** | TX | RX | − GND |
+| J4 **AFR** | **+12 V heater out** | TX | RX | − GND |
 
-9. **Reverse-polarity path conducts correctly.** Apply nominal battery voltage
-   (12 V, negative earth) to J2. Confirm /12v+ appears downstream of Q1 at
-   close to input voltage (minus Q1's small Rds(on) drop). Do not deliberately
-   reverse the input to test the protection path repeatedly — D2's TVS clamp
-   is there for a genuine miswiring fault, not for routine bench abuse.
-10. **F2 (7.5 A) intact** — voltage present downstream of F2 with the above
-    applied.
-11. **F1 (5 A) intact and U3 VS powered** — confirm U3 pin (VS) sees /12v+.
-12. **External buck output.** Confirm a clean ~5 V at J6/J7 (feeding J3.2/J3.4).
-    > This project doesn't document the buck module's exact output tolerance —
-    > check the reading against the J2D25K2405's own datasheet spec (typically
-    > a few % around 5 V), not an assumed number.
-13. **AFR heater output is OFF with nothing driving it — the critical check.**
-    With 12 V applied and the Waveshare module still **not connected** (so
-    GPIO51/IN is undriven, sitting at R14's pulled-down LOW), confirm **no
-    voltage appears at J4.1**. This is the direct, real-hardware confirmation
-    that the safe-state guarantee in §2 actually holds on this physical board
-    under real power, before anything capable of drawing current is ever
-    connected to it. This must pass before connecting an AFR heater load.
+**Test points**
 
-If every item above passes, the carrier board is safe to connect to the
-Waveshare module. Follow the init order in §11 once assembled.
+| TP | Silk | What it really is |
+|---|---|---|
+| TP1 | Coil TP | **Not the coil input.** It's Q2's drain (opto LED cathode). Reads ~0 V when the RPM opto LED is on |
+| TP2 | Temp TP | Coolant signal at the ESP32 pin (GPIO20) |
+| TP3 | Light TP | Headlight opto output (GPIO50) |
+| TP4 | AFR TP | Heater current-sense at the ESP32 pin (GPIO21) |
+| TP5 | RPM TP | RPM opto output (GPIO47) |
 
-### 13.2 With the module (or other downstream device) connected
+> **⚠ TP2–TP5 and every J3 pin connect straight to ESP32 pins (3.3 V max).**
+> Only ever touch them with the meter's **red probe in a measuring mode**.
+> Never connect a supply, a jumper wire, or anything else to them. 12 V on
+> GPIO47 is what killed the first Waveshare module (§12). Whenever a test below
+> injects 12 V, it goes into a **screw terminal** (J10 or J1), which is designed
+> for it.
 
-14. **Opto chain:** inject 12 V at the D5 cathode node. GPIO47 should swing from
-    3.3 V to below 0.4 V.
-15. **Coolant:** substitute a 730 Ω resistor for the sender — expect ~2007 mV / 25 °C.
-16. **In-car RPM:** cross-reference against the 123ignition Tune+ Bluetooth app.
-
+### 13.1 Carrier board on its own
+n
 ---
 
 ## 14. Open decisions — ask, do not assume
@@ -652,8 +675,10 @@ These are product decisions, not hardware facts. **Ask before implementing.**
 
 
 ### Fixes from espressif
-regularly check to see if they have fixed issue around CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM
-https://github.com/espressif/esp-idf/issues/18488
-If it has should be able to use IRAM to make faster
+https://github.com/espressif/esp-idf/issues/18488 (rev<3.0 `--enable-non-contiguous-regions`
+linker bug) blocked `CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM` on the original v1.3 module.
+**No longer relevant:** the replacement module is ESP32-P4 **v3.2** (2026-10), the build
+targets v3.x, and IRAM fast-mem is now enabled and working. Only revisit this if the
+firmware is ever built for a v1.x module again.
 
 

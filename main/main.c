@@ -100,30 +100,45 @@ void gauge_timer(lv_timer_t * t) {
 }
 
 void app_main(void) {
-    // Boot sequence: display/LVGL first, then hardware inputs, persistent
-    // odometer state, UI construction, UARTs, and finally the data-source tasks.
+    // CLAUDE.md Sec.11 step 1: AFR heater IN (GPIO51) and PROFET DEN (GPIO49)
+    // are driven LOW before anything else. Level is written before the pin
+    // is switched to an output, so a HIGH latched in the output register
+    // from before a soft reset can never be driven onto the pin, even
+    // briefly. Both stay low until update_afr_power_gate() raises them.
+    gpio_set_level(AFR_ENABLE_GPIO, 0);
+    gpio_set_direction(AFR_ENABLE_GPIO, GPIO_MODE_OUTPUT);
+    gpio_set_level(AFR_DEN_GPIO, 0);
+    gpio_set_direction(AFR_DEN_GPIO, GPIO_MODE_OUTPUT);
+
+    // Then: display/LVGL, hardware inputs, persistent odometer state, UI
+    // construction, UARTs, and finally the data-source tasks.
     setenv("TZ", NZ_TZ, 1);
     tzset();
 
-    lvgl_port_cfg_t lvgl_port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
-    // Pin rendering to core 0 alongside app_main (fixed there by
-    // CONFIG_ESP_MAIN_TASK_AFFINITY=0x0) instead of leaving it to float
-    // (-1's default). This frees core 1 as a deliberate home for the
-    // UART/ADC/sensor tasks below rather than them contending with LVGL
-    // for whichever core the scheduler happens to land taskLVGL on.
-    lvgl_port_cfg.task_affinity = 0;
-
+    // Waveshare BSP 3.x drives LVGL through esp_lvgl_adapter (not
+    // esp_lvgl_port, which BSP 0.0.1 used). Same settings as the BSP's own
+    // bsp_display_start(), except the LVGL task is pinned to core 0 alongside
+    // app_main (fixed there by CONFIG_ESP_MAIN_TASK_AFFINITY=0x0) instead of
+    // floating (-1, the default). That keeps core 1 free for the
+    // UART/ADC/sensor tasks below.
+    //
+    // TRIPLE_FULL, not the BSP default TRIPLE_PARTIAL: PARTIAL needs an extra
+    // 80 KB draw buffer in internal RAM, which isn't there (LVGL's 200 KB
+    // pool + IRAM fast-mem use it) - boot-looped with "alloc partial draw
+    // buffer 80000 bytes failed". FULL renders straight into the 3 PSRAM
+    // panel frame buffers (CONFIG_BSP_LCD_DPI_BUFFER_NUMS=3), no extra buffer.
     bsp_display_cfg_t cfg = {
-        .lvgl_port_cfg = lvgl_port_cfg,
-        .buffer_size = BSP_LCD_DRAW_BUFF_SIZE,
-        .double_buffer = BSP_LCD_DRAW_BUFF_DOUBLE,
-        .flags = {
-            .buff_dma = true,
-            .buff_spiram = false,
-            .sw_rotate = false,
-        }
+        .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
+        .rotation = ESP_LV_ADAPTER_ROTATE_0,
+        .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_FULL,
+        .touch_flags = { .swap_xy = 0, .mirror_x = 0, .mirror_y = 0 },
     };
-    bsp_display_start_with_config(&cfg);
+    cfg.lv_adapter_cfg.task_core_id = 0;
+    if (bsp_display_start_with_config(&cfg) == NULL) {
+        ESP_LOGE(TAG_SDCARD, "Display/LVGL init failed - halting boot here rather than "
+                 "running UI code against a display that doesn't exist");
+        return;
+    }
 
     // bsp_display_backlight_off() is just bsp_display_brightness_set(0) - the
     // same call update_brightness() (via gauge_timer, created below) also
@@ -156,11 +171,6 @@ void app_main(void) {
         }
     #endif
 
-    // AFR power gate output - held low (disabled) until the RPM gate
-    // qualifies (see update_afr_power_gate()).
-    gpio_set_direction(AFR_ENABLE_GPIO, GPIO_MODE_OUTPUT);
-    gpio_set_level(AFR_ENABLE_GPIO, 0);
-
     // Headlight sense input - open-collector opto with an external pull-up
     // already on board (R18), so this internal one is redundant when the
     // carrier board is connected. It matters on the bench with the carrier
@@ -179,10 +189,15 @@ void app_main(void) {
     // permanent hang in lv_inv_area() (lv_refr.c's own
     // LV_ASSERT_MSG(!disp->rendering_in_progress, ...) tripping into
     // LV_ASSERT_HANDLER's while(1)) once boot timing happened to line up
-    // badly enough to actually hit the window. bsp_display_lock(0) waits
-    // indefinitely and is a recursive mutex (safe if something already
-    // holds it), matching the BSP's own documented pattern for this.
-    bsp_display_lock(0);
+    // badly enough to actually hit the window.
+    //
+    // The timeout must be -1 (wait forever), NOT 0: since BSP 3.x this goes
+    // to esp_lv_adapter_lock(), where 0 means "don't wait" - it would return
+    // ESP_ERR_TIMEOUT whenever taskLVGL happened to hold the lock and carry on
+    // unlocked, silently reintroducing the race above. (BSP 0.0.1's
+    // lvgl_port_lock treated 0 as wait-forever.) Recursive mutex, so it's safe
+    // if something already holds it.
+    ESP_ERROR_CHECK(bsp_display_lock((uint32_t)-1));
 
     ui_init();
     demo_badge_init();
@@ -200,7 +215,7 @@ void app_main(void) {
 
 
     // Core 1 is otherwise idle (app_main and taskLVGL are both pinned to
-    // core 0 - see cfg.lvgl_port_cfg.task_affinity above), so the
+    // core 0 - see cfg.lv_adapter_cfg.task_core_id above), so the
     // UART/ADC/NVS-write tasks below run there instead of contending with
     // rendering for core 0's cycles.
     xTaskCreatePinnedToCore(save_miles_task, "save_miles_task", 4096, NULL, 4, NULL, 1);

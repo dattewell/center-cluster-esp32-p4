@@ -258,6 +258,7 @@ void update_afr_power_gate(int rpm) {
             if (now_ms - stopped_since_ms >= RPM_STOPPED_HOLD_MS) {
                 g_afr_enabled = false;
                 gpio_set_level(AFR_ENABLE_GPIO, 0);
+                gpio_set_level(AFR_DEN_GPIO, 0);
                 qualifying_since_ms = -1;
                 stopped_since_ms = -1;
                 #if ENABLE_LOGS
@@ -275,6 +276,10 @@ void update_afr_power_gate(int rpm) {
         if (now_ms - qualifying_since_ms >= RPM_QUALIFY_MS) {
             g_afr_enabled = true;
             gpio_set_level(AFR_ENABLE_GPIO, 1);
+            // CLAUDE.md Sec.4/Sec.11 step 8: DEN must be HIGH for the IS
+            // current-sense output to be valid. Nothing reads GPIO21 yet,
+            // but this keeps the pin in the state the spec requires.
+            gpio_set_level(AFR_DEN_GPIO, 1);
             #if ENABLE_LOGS
                 ESP_LOGI(TAG_AFR, "RPM sustained >= %d for %d ms - AFR sensor powered on", RPM_MIN_RUNNING, RPM_QUALIFY_MS);
             #endif

@@ -15,7 +15,8 @@
 // unconnected on this board (terminates at J3 pin 18, no further net) - it
 // would have silently done nothing.
 #define AFR_ENABLE_GPIO      51     // BTS7004-1EPP IN - powers the AFR sensor
-// Not yet wired into control logic - defined for when DEN/IS support is added.
+// Driven LOW at boot (app_main) and raised/lowered alongside AFR_ENABLE_GPIO
+// in update_afr_power_gate(). Reading IS (GPIO21) isn't implemented yet.
 #define AFR_DEN_GPIO         49     // BTS7004-1EPP DEN - HIGH enables IS output
 #define RPM_MIN_RUNNING      500    // must be at/above this to start qualifying AFR power-on
 #define RPM_QUALIFY_MS       30000  // sustained duration above RPM_MIN_RUNNING before AFR powers on
