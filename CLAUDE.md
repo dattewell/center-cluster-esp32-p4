@@ -330,6 +330,12 @@ Ignition ringing produces multiple edges per spark. Reject any edge occurring
 within 2 ms of the previous accepted one. This caps measurable RPM at 15000 —
 far above anything the engine will see.
 
+**2 ms alone is not enough on v2** (seen on the car, 2026-11: the display
+flickered between the true RPM and ~6000+). Ring edges landing just after the
+2 ms window were accepted as sparks. Firmware therefore stretches the window to
+40% of the previous spark-to-spark gap, with 2 ms as the floor
+(`RPM_BLANK_PERCENT` in `main/sensors.c`).
+
 R5 × C19 = 4.7 kΩ × 4.7 nF gives a **22 µs** rise time. The ESP32-P4 GPIO input
 is Schmitt-triggered so this is clean, but do not expect sub-microsecond edges.
 
@@ -658,6 +664,9 @@ These are product decisions, not hardware facts. **Ask before implementing.**
 - **Sparks per revolution:** 2 (§5)
 - **Backlight:** hardware PWM on the Waveshare module, not this board (§6)
 - **AFR UART:** 9600 8N1, no flow control (§7)
+- **Coolant warning (partly — #4):** above 100 °C the module's speaker says "Check
+  engine temperature", repeated every 60 s until it drops below 97 °C
+  (`main/voice_alert.c`). No on-screen change of state has been decided yet.
 
 
 ### Hardware items still open (not firmware)

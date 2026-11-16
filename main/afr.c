@@ -247,6 +247,10 @@ void update_afr_status(float temp_c, afr_temp_state_t state) {
     last_state = state;
 }
 
+// Switches the AFR sensor's 12 V supply on and off from engine RPM.
+//   ON : after RPM has stayed at/above RPM_MIN_RUNNING for RPM_QUALIFY_MS.
+//   OFF: after RPM has stayed below RPM_STOPPED_BELOW for RPM_STOPPED_HOLD_MS.
+// The two timers below remember when each condition started (-1 = not started).
 void update_afr_power_gate(int rpm) {
     static int64_t qualifying_since_ms = -1;
     static int64_t stopped_since_ms = -1;
@@ -427,70 +431,81 @@ static void afr_send_and_log(const char *cmd, const char *tag, uint8_t *buf, siz
     }
 }
 
+// One-time conversation with the Spartan controller, run each time it is
+// powered on: ask what it is, switch on its slow-heat protection, and ask
+// which line of its replies holds the AFR and which the sensor temperature.
+static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
+    // Give the sensor/level shifter a moment to come up cleanly.
+    vTaskDelay(pdMS_TO_TICKS(200));
+
+    afr_send_and_log("GETHW\r\n", "GETHW", buf, buf_size);
+    afr_send_and_log("GETFW\r\n", "GETFW", buf, buf_size);
+
+    // Our power gate (update_afr_power_gate()) enables the sensor
+    // once RPM has merely been sustained for 30s, which doesn't
+    // guarantee the exhaust near the sensor bung is hot yet - this
+    // tells the controller to wait (up to 10 min) for exhaust gas to
+    // reach 350C before driving the heater, avoiding thermal shock.
+    afr_send_and_log("SETSLOWHEAT3\r\n", "SETSLOWHEAT3", buf, buf_size);
+
+    if (afr_send_command("GETDEFINITIONS\r\n", buf, buf_size) > 0) {
+        #if ENABLE_LOGS
+            ESP_LOGI(TAG_AFR, "GETDEFINITIONS: %s", (char *)buf);
+        #endif
+        afr_parse_definitions((char *)buf);
+    } else {
+        #if ENABLE_LOGS
+            ESP_LOGW(TAG_AFR, "No response to GETDEFINITIONS - keeping default field order");
+        #endif
+    }
+}
+
+// Asks the controller for its current readings ("G") and publishes the AFR
+// and sensor temperature for the display.
+static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
+    if (afr_send_command("G\r\n", buf, buf_size) <= 0) return;   // no reply this time
+
+    afr_reading_t reading = {0};
+    if (afr_parse_g_response((char *)buf, &reading)) {
+        // In demo mode the screen shows demo_task's made-up values, so the
+        // real reading is not published (same rule as adc_task/gps_task).
+        if (!g_demo_mode) {
+            gauge_data_set_afr_pair(reading.afr_valid, reading.afr,
+                                     reading.temp_valid, reading.temp_c);
+        }
+        #if ENABLE_LOGS
+            ESP_LOGI(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
+        #endif
+    } else {
+        #if ENABLE_LOGS
+            ESP_LOGW(TAG_AFR, "Unparsable G response: %s", (char *)buf);
+        #endif
+    }
+}
+
+// Background task: talks to the Spartan AFR controller.
+//
+// The controller only speaks when spoken to (we send a command, it replies).
+// Nothing is sent while the sensor is powered off (g_afr_enabled false, see
+// update_afr_power_gate()). Each time it powers on, the setup sequence runs
+// once, then a reading is requested every AFR_POLL_PERIOD_MS.
 void afr_task(void *arg) {
-    // Request/response protocol, not a continuous stream: only talks to the
-    // Spartan while g_afr_enabled (set by update_afr_power_gate once RPM has
-    // qualified). On the first poll after power-on, runs a one-time setup
-    // sequence (identify the unit, configure slow-heat protection, and
-    // discover the AFR field's index), then polls with "G" from then on.
     uint8_t buf[400];
-    bool queried_definitions = false;
+    bool setup_done = false;
 
     while (1) {
         if (!g_afr_enabled) {
-            queried_definitions = false;
+            setup_done = false;   // redo setup next time it powers on
             vTaskDelay(pdMS_TO_TICKS(500));
             continue;
         }
 
-        if (!queried_definitions) {
-            // Give the sensor/level shifter a moment to come up cleanly.
-            vTaskDelay(pdMS_TO_TICKS(200));
-
-            afr_send_and_log("GETHW\r\n", "GETHW", buf, sizeof(buf));
-            afr_send_and_log("GETFW\r\n", "GETFW", buf, sizeof(buf));
-
-            // Our power gate (update_afr_power_gate()) enables the sensor
-            // once RPM has merely been sustained for 30s, which doesn't
-            // guarantee the exhaust near the sensor bung is hot yet - this
-            // tells the controller to wait (up to 10 min) for exhaust gas to
-            // reach 350C before driving the heater, avoiding thermal shock.
-            afr_send_and_log("SETSLOWHEAT3\r\n", "SETSLOWHEAT3", buf, sizeof(buf));
-
-            if (afr_send_command("GETDEFINITIONS\r\n", buf, sizeof(buf)) > 0) {
-                #if ENABLE_LOGS
-                    ESP_LOGI(TAG_AFR, "GETDEFINITIONS: %s", (char *)buf);
-                #endif
-                afr_parse_definitions((char *)buf);
-            } else {
-                #if ENABLE_LOGS
-                    ESP_LOGW(TAG_AFR, "No response to GETDEFINITIONS - keeping default field order");
-                #endif
-            }
-            queried_definitions = true;
+        if (!setup_done) {
+            afr_run_setup_sequence(buf, sizeof(buf));
+            setup_done = true;
         }
 
-        if (afr_send_command("G\r\n", buf, sizeof(buf)) > 0) {
-            afr_reading_t reading = {0};
-            if (afr_parse_g_response((char *)buf, &reading)) {
-                // Gated so a real, already-powered AFR sensor (g_afr_enabled
-                // true from sustained real RPM) can't race demo_task's
-                // synthetic writes to the same fields if demo mode gets
-                // toggled on mid-drive. See adc_task/gps_task for the same
-                // pattern.
-                if (!g_demo_mode) {
-                    gauge_data_set_afr_pair(reading.afr_valid, reading.afr,
-                                             reading.temp_valid, reading.temp_c);
-                }
-                #if ENABLE_LOGS
-                    ESP_LOGI(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
-                #endif
-            } else {
-                #if ENABLE_LOGS
-                    ESP_LOGW(TAG_AFR, "Unparsable G response: %s", (char *)buf);
-                #endif
-            }
-        }
+        afr_poll_reading(buf, sizeof(buf));
 
         vTaskDelay(pdMS_TO_TICKS(AFR_POLL_PERIOD_MS));
     }

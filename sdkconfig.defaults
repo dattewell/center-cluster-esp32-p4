@@ -138,3 +138,11 @@ CONFIG_LV_DRAW_BUF_ALIGN=128
 # frame-buffer request failed (boot loop). The frame buffers live in PSRAM
 # (800x800 RGB565 = 1.28 MB each, 32 MB available).
 CONFIG_BSP_LCD_DPI_BUFFER_NUMS=3
+
+# The Waveshare BSP's "error check" option makes every BSP start-up failure
+# abort and reboot instead of returning an error. With it on, a speaker fault
+# (audio chip not answering) boot-looped the whole dash, although
+# voice_alert_init() is written to carry on without the speaker. Off = the BSP
+# returns the error and the caller decides. main.c still restarts if the
+# display itself cannot start.
+# CONFIG_BSP_ERROR_CHECK is not set

@@ -17,6 +17,7 @@ idf_component_register(
         "ui_state.c"
         "cpu_stats.c"
         "debug_log.c"
+        "voice_alert.c"
         "ui/ui.c"
         "ui/ui_helpers.c"
         "ui/screens/ui_MainSpeedo.c"
@@ -49,4 +50,6 @@ idf_component_register(
         "./gps_wrap"
         "."
 
+    EMBED_FILES
+        "audio/check_engine_temp_16k_stereo.pcm"
 )

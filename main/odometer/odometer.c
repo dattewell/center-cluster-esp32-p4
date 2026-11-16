@@ -1,3 +1,16 @@
+// Odometer: keeps the total distance in metres and stores it in flash (NVS)
+// so it survives power-off.
+//
+// How the storage works, in plain terms:
+//   - The total is stored in TWO places in flash, "slot A" and "slot B".
+//   - Each save goes to the slot that was NOT written last time. If power is
+//     cut halfway through a save, the other slot still holds the previous good
+//     value, so the most that can be lost is one save interval.
+//   - Each stored copy carries a version number (goes up by one per save, so
+//     the higher number is the newer copy) and a checksum (detects a copy that
+//     was only half written or has been corrupted).
+//   - At boot both slots are read, and the newest one with a good checksum wins.
+
 #include "odometer.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -7,56 +20,85 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include <stddef.h>
 #include <string.h>
 
 #define ODO_NAMESPACE   "odometer"
 #define ODO_KEY_A       "odo_a"
 #define ODO_KEY_B       "odo_b"
 
+// Write to flash once this much new distance has built up. Flash wears out
+// with every write, so this trades wear against how much distance can be lost
+// if power is cut without warning.
 #define SAVE_INTERVAL_M 100
+
+#define METERS_PER_MILE 1609.344
+
+// Starting value used ONLY when flash holds no valid odometer record (a brand
+// new or erased module). Once a record has been saved, changing this number
+// has no effect - the saved value always wins.
+#define DEFAULT_ODOMETER_MILES 97000
 
 static const char *TAG = "ODOMETER";
 
+// One stored copy of the odometer, exactly as it is laid out in flash.
+// Do not reorder or resize these fields: existing saved records would no
+// longer be readable.
 typedef struct {
-    // One persisted odometer copy.  version lets the newest valid slot win, and
-    // crc catches torn writes or flash corruption before a value is trusted.
-    uint64_t meters;
-    uint32_t version;
-    uint32_t crc;
+    uint64_t meters;    // total distance
+    uint32_t version;   // goes up by one per save; higher = newer
+    uint32_t crc;       // checksum of the two fields above
 } odo_record_t;
 
 static nvs_handle_t odo_handle;
 
-// Guards every field below. total_meters is written by gps_task and read by
-// save_miles_task on the other core (see main.c) - without this, a save can
-// observe a torn 64-bit value (two 32-bit loads on this RISC-V target) mid
-// increment and commit a corrupted total to NVS. Also serializes save_record()
-// itself, since it's now reachable from both odometer_periodic_save() and the
-// shutdown handler registered in odometer_init() below.
+// Lock protecting every variable below. The GPS task adds distance while a
+// different task (on the other CPU core) saves it; without the lock a save
+// could read the 64-bit total halfway through an update and store garbage.
+// It also stops two saves running at once (the periodic save and the
+// shutdown save).
 static SemaphoreHandle_t odo_mutex;
 
-static uint64_t total_meters = 95944*1609.344;   // compiled default
+static uint64_t total_meters = (uint64_t)(DEFAULT_ODOMETER_MILES * METERS_PER_MILE);
 static uint64_t last_saved_meters = 0;
 static uint32_t current_version = 0;
-static bool use_slot_a = true;
+static bool next_save_goes_to_slot_a = true;
+
+static void lock(void)
+{
+    xSemaphoreTake(odo_mutex, portMAX_DELAY);
+}
+
+static void unlock(void)
+{
+    xSemaphoreGive(odo_mutex);
+}
 
 /* ===============================
-   CRC Helper
+   Checksum
    =============================== */
 
 static uint32_t calculate_crc(const odo_record_t *rec)
 {
-    // Exclude the crc field itself so the checksum represents only the stored
-    // odometer value and version.
-    return esp_crc32_le(0,
-                        (const uint8_t *)rec,
-                        sizeof(odo_record_t) - sizeof(uint32_t));
+    // Covers everything before the crc field (meters + version), not the crc
+    // field itself.
+    return esp_crc32_le(0, (const uint8_t *)rec, offsetof(odo_record_t, crc));
 }
 
-static bool record_valid(odo_record_t *rec)
+/* ===============================
+   Reading a slot
+   =============================== */
+
+// Reads one slot from flash. Returns true only if the slot exists and its
+// checksum is correct, i.e. the record can be trusted.
+static bool load_slot(const char *key, odo_record_t *rec)
 {
-    uint32_t crc = calculate_crc(rec);
-    return (crc == rec->crc);
+    size_t size = sizeof(*rec);
+
+    if (nvs_get_blob(odo_handle, key, rec, &size) != ESP_OK) {
+        return false;
+    }
+    return calculate_crc(rec) == rec->crc;
 }
 
 /* ===============================
@@ -67,8 +109,9 @@ void odometer_init(void)
 {
     odo_mutex = xSemaphoreCreateMutex();
 
-    // NVS can require erase/re-init after partition changes or version changes.
-    // Once open, both slots are checked and the newest valid record is selected.
+    // Start the flash storage system. These two errors mean the storage area
+    // is full or was written by a different firmware layout; the standard fix
+    // is to erase it and start again.
     esp_err_t err = nvs_flash_init();
 
     if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
@@ -83,57 +126,44 @@ void odometer_init(void)
     odo_record_t rec_a = {0};
     odo_record_t rec_b = {0};
 
-    bool valid_a = false;
-    bool valid_b = false;
+    bool valid_a = load_slot(ODO_KEY_A, &rec_a);
+    bool valid_b = load_slot(ODO_KEY_B, &rec_b);
 
-    if (nvs_get_blob(odo_handle, ODO_KEY_A, &rec_a, &(size_t){sizeof(rec_a)}) == ESP_OK)
-        valid_a = record_valid(&rec_a);
-
-    if (nvs_get_blob(odo_handle, ODO_KEY_B, &rec_b, &(size_t){sizeof(rec_b)}) == ESP_OK)
-        valid_b = record_valid(&rec_b);
-
-    if (valid_a && valid_b) {
-        // Both records are good; use the highest version and write the next
-        // update to the opposite slot to keep wear balanced.
-        if (rec_a.version >= rec_b.version) {
-            total_meters = rec_a.meters;
-            current_version = rec_a.version;
-            use_slot_a = false;
-        } else {
-            total_meters = rec_b.meters;
-            current_version = rec_b.version;
-            use_slot_a = true;
-        }
-        ESP_LOGI(TAG, "Loaded dual copy: %llu meters (v%u)",
-                 total_meters, current_version);
-    }
-    else if (valid_a) {
-        // One-slot recovery lets the odometer survive an interrupted write.
-        total_meters = rec_a.meters;
-        current_version = rec_a.version;
-        use_slot_a = false;
-        ESP_LOGW(TAG, "Recovered from slot A only");
-    }
-    else if (valid_b) {
-        total_meters = rec_b.meters;
-        current_version = rec_b.version;
-        use_slot_a = true;
-        ESP_LOGW(TAG, "Recovered from slot B only");
-    }
-    else {
+    if (!valid_a && !valid_b) {
+        // Nothing usable in flash: keep the compiled-in default.
         ESP_LOGW(TAG, "No valid record found. Using default: %llu meters",
                  total_meters);
         current_version = 1;
+    } else {
+        // Use slot A if it is the only good one, or if both are good and A is
+        // at least as new as B. Otherwise use slot B.
+        bool newest_is_a = valid_a && (!valid_b || rec_a.version >= rec_b.version);
+        const odo_record_t *newest = newest_is_a ? &rec_a : &rec_b;
+
+        total_meters = newest->meters;
+        current_version = newest->version;
+
+        // The next save overwrites the OTHER slot, so the newest good copy is
+        // never the one at risk.
+        next_save_goes_to_slot_a = !newest_is_a;
+
+        if (valid_a && valid_b) {
+            ESP_LOGI(TAG, "Loaded dual copy: %llu meters (v%u)",
+                     total_meters, current_version);
+        } else {
+            // Only one slot was readable - the other was probably interrupted
+            // mid-write by a power cut. Nothing is lost beyond that one save.
+            ESP_LOGW(TAG, "Recovered from slot %s only", newest_is_a ? "A" : "B");
+        }
     }
 
     last_saved_meters = total_meters;
 
-    // Covers every software-triggered reboot (OTA, esp_restart() from a crash
-    // handler, etc.) so at most SAVE_INTERVAL_M is ever lost on those paths.
-    // NOT triggered by the ignition simply cutting 12V - there's no carrier
-    // board signal for that (see CLAUDE.md's open hardware items), so a raw
-    // power-off can still lose up to SAVE_INTERVAL_M; only a future hardware
-    // revision with a presence/ignition-sense pin could close that gap.
+    // Save once more whenever the firmware restarts itself (update, software
+    // reset), so those restarts lose nothing.
+    // This does NOT run when the ignition simply cuts 12 V: the board has no
+    // signal that warns of power going away (see CLAUDE.md, open hardware
+    // items), so switching off can still lose up to SAVE_INTERVAL_M.
     esp_err_t sh_err = esp_register_shutdown_handler(odometer_force_save);
     if (sh_err != ESP_OK) {
         ESP_LOGW(TAG, "Couldn't register odometer shutdown handler (%s) - "
@@ -147,33 +177,29 @@ void odometer_init(void)
 
 void odometer_add_meters(uint32_t meters)
 {
-    xSemaphoreTake(odo_mutex, portMAX_DELAY);
+    lock();
     total_meters += meters;
-    xSemaphoreGive(odo_mutex);
+    unlock();
 }
 
 /* ===============================
    INTERNAL SAVE
    =============================== */
 
-// Caller must hold odo_mutex - internal only, never called directly from
-// outside this file.
+// Writes the current total to flash. The caller must already hold the lock.
 static void save_record(void)
 {
-    // Alternate between two NVS keys.  If power drops during a commit, the
-    // previous slot should still contain a valid CRC/version pair.
     odo_record_t rec;
 
     rec.meters = total_meters;
     rec.version = ++current_version;
     rec.crc = calculate_crc(&rec);
 
-    const char *key = use_slot_a ? ODO_KEY_A : ODO_KEY_B;
+    const char *key = next_save_goes_to_slot_a ? ODO_KEY_A : ODO_KEY_B;
 
-    // A transient NVS error (e.g. GC pressure, a marginal flash write) must
-    // not take the whole cluster down mid-drive. Leave use_slot_a and
-    // last_saved_meters untouched on failure so the next periodic_save()
-    // retries into the same slot instead of silently treating this as saved.
+    // A failed write must not crash the dash mid-drive. On failure nothing
+    // below is updated, so the next periodic save simply tries the same slot
+    // again instead of believing the value was stored.
     esp_err_t err = nvs_set_blob(odo_handle, key, &rec, sizeof(rec));
     if (err == ESP_OK) {
         err = nvs_commit(odo_handle);
@@ -183,7 +209,7 @@ static void save_record(void)
         return;
     }
 
-    use_slot_a = !use_slot_a;
+    next_save_goes_to_slot_a = !next_save_goes_to_slot_a;
     last_saved_meters = total_meters;
 
     ESP_LOGI(TAG, "Saved %llu meters (v%u) to %s",
@@ -196,14 +222,11 @@ static void save_record(void)
 
 void odometer_periodic_save(void)
 {
-    xSemaphoreTake(odo_mutex, portMAX_DELAY);
-    // Distance-based save interval reduces flash wear while still bounding how
-    // much distance can be lost after an unexpected power-off.
-    if ((total_meters - last_saved_meters) >= SAVE_INTERVAL_M)
-    {
+    lock();
+    if ((total_meters - last_saved_meters) >= SAVE_INTERVAL_M) {
         save_record();
     }
-    xSemaphoreGive(odo_mutex);
+    unlock();
 }
 
 /* ===============================
@@ -212,9 +235,9 @@ void odometer_periodic_save(void)
 
 void odometer_force_save(void)
 {
-    xSemaphoreTake(odo_mutex, portMAX_DELAY);
+    lock();
     save_record();
-    xSemaphoreGive(odo_mutex);
+    unlock();
 }
 
 /* ===============================
@@ -223,13 +246,14 @@ void odometer_force_save(void)
 
 uint64_t odometer_get_meters(void)
 {
-    xSemaphoreTake(odo_mutex, portMAX_DELAY);
+    lock();
     uint64_t meters = total_meters;
-    xSemaphoreGive(odo_mutex);
+    unlock();
     return meters;
 }
 
 int odometer_get_miles(void)
 {
-    return (int)(odometer_get_meters() / 1609.344 + 0.5);
+    // +0.5 rounds to the nearest whole mile.
+    return (int)(odometer_get_meters() / METERS_PER_MILE + 0.5);
 }

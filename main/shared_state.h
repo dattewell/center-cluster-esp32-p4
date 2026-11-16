@@ -24,8 +24,8 @@ void gauge_data_set_water_temp_c(float water_temp_c);
 void gauge_data_set_afr_pair(bool afr_valid, float afr, bool temp_valid, float afr_temp_c);
 void gauge_data_set_all(const gauge_data_t *data);
 
-// True once the AFR sensor's power (BTS7004) and UART level shifters are
-// enabled - set by afr_update_power_gate() (afr.c), read by afr_task().
+// True while the AFR sensor's 12 V supply (BTS7004 switch) is turned on -
+// set by update_afr_power_gate() (afr.c), read by afr_task().
 // Deliberately NOT touched by demo mode - reflects the real, physical heater
 // GPIO state, driven only by real RPM, regardless of what's on screen.
 extern volatile bool g_afr_enabled;

@@ -2,13 +2,9 @@
 #include <stdint.h>
 
 //-------------AFR power gating (BTS7004 on GPIO51)-------------//
-// The AFR UART level shifter used to be a single TXB0104D with a
-// software-controlled OE pin (AFR_OE_GPIO, was GPIO28). The schematic now
-// uses two single-bit SN74LVC1T45 shifters (one per UART direction) with
-// their DIR pins hardwired to GND - fixed-direction, no enable pin at all,
-// so translation just follows whichever side has power. That power already
-// comes from the same BTS7004 rail this gate switches, so there's nothing
-// left for a GPIO to enable here.
+// The two UART level shifters (U4, U5) are always active - there is no
+// enable pin for firmware to drive (CLAUDE.md Sec.7). The only thing
+// switched here is the sensor's 12 V supply.
 //
 // GPIO51 drives U3 (BTS7004-1EPP) pin 2, IN, per netlist (Net-(J3-51):
 // R14.2, R6.1 -> U3.2). GPIO4 was tried earlier and is physically

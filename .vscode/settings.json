@@ -8,7 +8,7 @@
     ],
     "idf.flashType": "UART",
     "idf.flashBaudRate": "115200",
-    "idf.port": "/dev/cu.usbmodem142101",
+    "idf.port": "/dev/tty.usbmodem142101",
     "idf.currentSetup": "/Users/dcattewell/.espressif/v5.5.3/esp-idf",
     "idf.customExtraVars": {
         "IDF_TARGET": "esp32p4",

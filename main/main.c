@@ -4,9 +4,11 @@
 #include "nvs.h"
 #include "esp_log.h"
 #include "esp_err.h"
+#include "esp_system.h"
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "bsp_board_extra.h"
+#include "voice_alert.h"
 #include "lvgl.h"
 #include "ui.h"
 #include "driver/uart.h"
@@ -28,16 +30,40 @@
 #include "debug_log.h"
 #include "odometer/odometer.h"
 
-// Application entry point and orchestration only - each subsystem lives in
-// its own module (shared_state/gauge_ui/afr/gps/sensors/speedo/brightness/
-// demo/ui_state/cpu_stats/debug_log); this file wires them together and
-// owns app_main()'s boot sequence plus the one 10ms timer (gauge_timer)
-// that ties their outputs to the screen each tick.
+// Application entry point.
+//
+// Each subsystem lives in its own file (afr.c, gps.c, sensors.c, speedo.c,
+// brightness.c, demo.c, ui_state.c, cpu_stats.c, debug_log.c, odometer.c).
+// This file only does two things:
+//   1. app_main()    - the boot sequence, at the bottom of this file. Read
+//                      that first; it is a list of named steps.
+//   2. gauge_timer() - runs every 10 ms and copies the latest sensor values
+//                      onto the screen.
+//
+// How data flows while running:
+//   sensor tasks (adc_task, gps_task, afr_task)  --write-->  shared_state.c
+//   gauge_timer (here)                           --reads-->  shared_state.c
+//                                                --draws-->  LVGL widgets
 
-static const char *TAG_SDCARD = "SDCARD";
+static const char *TAG_BOOT = "BOOT";
 
-// Shared UART setup for the two gauge transmit ports and the GPS receive
-// port.  Unused pins are passed as UART_PIN_NO_CHANGE.
+// The ESP32-P4 has two CPU cores. Drawing the screen (LVGL) is kept on core 0
+// and everything that reads sensors or writes flash is kept on core 1, so
+// slow I/O can never make the needles stutter.
+#define CORE_DISPLAY     0
+#define CORE_SENSORS     1
+
+// Settings shared by every background task started in start_background_tasks().
+#define TASK_STACK_BYTES 4096
+#define TASK_PRIO_SENSOR 5   // adc / gps / afr / demo
+#define TASK_PRIO_SAVE   4   // odometer flash writes - slightly lower
+
+#define GAUGE_REFRESH_MS       10     // how often gauge_timer() runs
+#define BOOT_SCREEN_SHOW_MS    2000   // how long the boot screen stays up
+#define AFR_UART_RX_BUF_BYTES  256
+
+// Sets up one serial port (8 data bits, no parity, 1 stop bit, no flow
+// control). Used for both the GPS and the AFR controller.
 static void uart_init(uart_port_t uart_num, int txPin, int rxPin, int bufSize, int baud) {
     uart_config_t cfg = {
         .baud_rate = baud,
@@ -68,38 +94,39 @@ static void uart_init(uart_port_t uart_num, int txPin, int rxPin, int bufSize, i
     ));
 }
 
+// Runs every GAUGE_REFRESH_MS on the LVGL task. It does no measuring itself:
+// the sensor tasks keep the shared data up to date, and this copies one
+// consistent snapshot of it onto the screen.
 void gauge_timer(lv_timer_t * t) {
-    // UI-only timer.  Sensor tasks update shared state; this timer formats the
-    // values for LVGL and smooths visual movement such as the RPM arc.
+    update_odometer(odometer_get_miles());
 
-    //update ODOMETER
-    int miles = odometer_get_miles();
-    update_odometer(miles);
-
-    // update brightness (headlight sense)
+    // Dims the backlight when the headlights are on.
     update_brightness();
 
     gauge_data_t gd = gauge_data_snapshot();
 
-    // update AFR
+    // The AFR sensor's own temperature decides whether its reading can be
+    // trusted yet, so it is worked out once and used by both AFR updates.
     afr_temp_state_t afr_state = afr_classify_temp(gd.afr_temp_c);
     update_afr(gd.afr, afr_state);
     update_afr_status(gd.afr_temp_c, afr_state);
 
-    //update temp
     update_water_temp(gd.water_temp_c, gd.water_temp_valid);
 
-    //update speed
-    update_speedo(gd.speed_mph, g_demo_mode ? true : gps_has_fix());
+    // Demo mode has no GPS, so it counts as "has a fix" to keep the speedo live.
+    bool speed_is_valid = g_demo_mode || gps_has_fix();
+    update_speedo(gd.speed_mph, speed_is_valid);
 
-    //update RPM
     update_rpm(gd.rpm);
 
-    //update GPS time
     update_gps_time_display();
 }
 
-void app_main(void) {
+//------------------------------ boot steps ------------------------------//
+// Each function below is one step of app_main(), in the order it is called.
+
+// Makes sure the AFR sensor heater is OFF before anything else happens.
+static void force_afr_heater_off(void) {
     // CLAUDE.md Sec.11 step 1: AFR heater IN (GPIO51) and PROFET DEN (GPIO49)
     // are driven LOW before anything else. Level is written before the pin
     // is switched to an output, so a HIGH latched in the output register
@@ -109,12 +136,11 @@ void app_main(void) {
     gpio_set_direction(AFR_ENABLE_GPIO, GPIO_MODE_OUTPUT);
     gpio_set_level(AFR_DEN_GPIO, 0);
     gpio_set_direction(AFR_DEN_GPIO, GPIO_MODE_OUTPUT);
+}
 
-    // Then: display/LVGL, hardware inputs, persistent odometer state, UI
-    // construction, UARTs, and finally the data-source tasks.
-    setenv("TZ", NZ_TZ, 1);
-    tzset();
-
+// Starts the LCD and the LVGL graphics library. Returns false if the display
+// could not be started.
+static bool start_display(void) {
     // Waveshare BSP 3.x drives LVGL through esp_lvgl_adapter (not
     // esp_lvgl_port, which BSP 0.0.1 used). Same settings as the BSP's own
     // bsp_display_start(), except the LVGL task is pinned to core 0 alongside
@@ -133,11 +159,9 @@ void app_main(void) {
         .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_FULL,
         .touch_flags = { .swap_xy = 0, .mirror_x = 0, .mirror_y = 0 },
     };
-    cfg.lv_adapter_cfg.task_core_id = 0;
+    cfg.lv_adapter_cfg.task_core_id = CORE_DISPLAY;
     if (bsp_display_start_with_config(&cfg) == NULL) {
-        ESP_LOGE(TAG_SDCARD, "Display/LVGL init failed - halting boot here rather than "
-                 "running UI code against a display that doesn't exist");
-        return;
+        return false;
     }
 
     // bsp_display_backlight_off() is just bsp_display_brightness_set(0) - the
@@ -148,10 +172,12 @@ void app_main(void) {
     // starts ticking and brings it up to the correct day/night level itself.
     bsp_display_backlight_off();
     vTaskDelay(pdMS_TO_TICKS(100));
+    return true;
+}
 
-    adc_global_init();
-    odometer_init();
-
+// Mounts the SD card and starts the two features that use it: copying a saved
+// crash report to the card, and mirroring the debug log to a file.
+static void start_sd_card_features(void) {
     // SD card is best-effort - no card-detect pin, so a failed mount (no card,
     // or a card fault) just means the two features below silently don't run.
     #if SD_FEATURES_ENABLED
@@ -163,14 +189,17 @@ void app_main(void) {
                     debug_log_to_sd_init();
                 #endif
             } else {
-                ESP_LOGW(TAG_SDCARD, "Mount failed (%s) - no card, wrong format, or card fault. "
+                ESP_LOGW(TAG_BOOT, "Mount failed (%s) - no card, wrong format, or card fault. "
                          "Crash-dump relay and debug log-to-SD won't run this boot. "
                          "Card must be FAT32/exFAT with an MBR partition table (not GPT).",
                          esp_err_to_name(sd_err));
             }
         }
     #endif
+}
 
+// Sets up the pin that tells us whether the headlights are on.
+static void init_headlight_input(void) {
     // Headlight sense input - open-collector opto with an external pull-up
     // already on board (R18), so this internal one is redundant when the
     // carrier board is connected. It matters on the bench with the carrier
@@ -178,9 +207,10 @@ void app_main(void) {
     // like "headlights on" and forces night brightness during dev/debug.
     gpio_set_direction(HEADLIGHT_GPIO, GPIO_MODE_INPUT);
     gpio_set_pull_mode(HEADLIGHT_GPIO, GPIO_PULLUP_ONLY);
+}
 
-    rpm_pcnt_init();
-
+// Builds every screen and starts the timers that keep them updated.
+static void build_ui(void) {
     // taskLVGL (started inside bsp_display_start_with_config() above) can
     // already be actively rendering by this point - LVGL is not thread-safe,
     // and every call from here through the last lv_timer_create() below is
@@ -208,30 +238,63 @@ void app_main(void) {
     ui_state_wire_screen_events();
     demo_ui_wire_events();
 
-    lv_timer_create(gauge_timer, 10, NULL);
-    lv_timer_create(boot_to_last_screen_cb, 2000, NULL);
+    lv_timer_create(gauge_timer, GAUGE_REFRESH_MS, NULL);
+    lv_timer_create(boot_to_last_screen_cb, BOOT_SCREEN_SHOW_MS, NULL);
 
     bsp_display_unlock();
+}
 
+// Starts the background tasks that read the sensors and save the odometer.
+// All of them run on CORE_SENSORS (see the comment on that constant).
+static void start_background_tasks(void) {
+    xTaskCreatePinnedToCore(save_miles_task, "save_miles_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
 
-    // Core 1 is otherwise idle (app_main and taskLVGL are both pinned to
-    // core 0 - see cfg.lv_adapter_cfg.task_core_id above), so the
-    // UART/ADC/NVS-write tasks below run there instead of contending with
-    // rendering for core 0's cycles.
-    xTaskCreatePinnedToCore(save_miles_task, "save_miles_task", 4096, NULL, 4, NULL, 1);
+    // demo_task always runs, alongside the three real sensor tasks. The
+    // Settings-screen demo switch (g_demo_mode) only decides whose values
+    // reach the screen - see each task for how it checks the switch.
+    xTaskCreatePinnedToCore(demo_task, "demo_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
 
-    // All four always run now - g_demo_mode (runtime, via ui_DemoSwitch) picks
-    // which one's writes actually reach the shared gauge data, not which
-    // tasks exist. See adc_task/gps_task/afr_task/demo_task for the
-    // per-field gating.
-    xTaskCreatePinnedToCore(demo_task, "demo_task", 4096, NULL, 5, NULL, 1);
+    // Coolant temperature + RPM.
+    xTaskCreatePinnedToCore(adc_task, "adc_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
 
-    xTaskCreatePinnedToCore(adc_task, "adc_task", 4096, NULL, 5, NULL, 1);
-
+    // GPS: speed, time and odometer distance.
     uart_init(GPS_UART_NUM, GPS_TX_PIN, GPS_RX_PIN, (GPS_BUF_SIZE*2), GPS_BAUD_RATE);
     gps_ubx_query_chip_info(GPS_UART_NUM);
-    xTaskCreatePinnedToCore(gps_task, "gps_task", 4096, NULL, 5, NULL, 1);
+    xTaskCreatePinnedToCore(gps_task, "gps_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
 
-    uart_init(AFR_UART_NUM, AFR_TX_PIN, AFR_RX_PIN, 256, AFR_BAUD_RATE);
-    xTaskCreatePinnedToCore(afr_task, "afr_task", 4096, NULL, 5, NULL, 1);
+    // AFR (air/fuel ratio) controller.
+    uart_init(AFR_UART_NUM, AFR_TX_PIN, AFR_RX_PIN, AFR_UART_RX_BUF_BYTES, AFR_BAUD_RATE);
+    xTaskCreatePinnedToCore(afr_task, "afr_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
+}
+
+//------------------------------ entry point ------------------------------//
+
+// The boot sequence. The ORDER MATTERS - in particular the heater must be
+// forced off first, and the sensor tasks must start last (CLAUDE.md Sec.11).
+void app_main(void) {
+    force_afr_heater_off();
+
+    // Local time zone, used when showing the GPS clock.
+    setenv("TZ", NZ_TZ, 1);
+    tzset();
+
+    if (!start_display()) {
+        // Without a display there is nothing useful to run. Restart and try
+        // again, in case the failure was a one-off at power-up. (The pause
+        // leaves time for the message to reach the log.)
+        ESP_LOGE(TAG_BOOT, "Display/LVGL init failed - restarting to try again");
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        esp_restart();
+    }
+
+    adc_global_init();          // analog inputs (coolant temperature)
+    odometer_init();            // also starts flash storage (NVS), which the UI settings below rely on
+
+    start_sd_card_features();
+    init_headlight_input();
+    rpm_init();                 // ignition spark timing (RPM)
+    voice_alert_init();         // speaker, for the spoken coolant warning
+
+    build_ui();
+    start_background_tasks();
 }

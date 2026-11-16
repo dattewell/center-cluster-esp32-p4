@@ -100,15 +100,85 @@ static void gps_debug_label_cb(void *user_data) {
     lv_label_set_text(ui_GPSDEBUG, (const char *)user_data);
 }
 
-void gps_task(void *arg) {
-    // Feed NMEA bytes into TinyGPS++, update the speed label asynchronously,
-    // and use high-quality position updates for lap timing and odometer growth.
-    uint8_t buf[128];
+// Adds the distance travelled since the previous GPS position to the
+// odometer. Call only while GPS has a fix.
+static void add_distance_to_odometer(float speed_mph, int sats_used, float hdop) {
     static double last_lat = 0.0;
     static double last_lon = 0.0;
     static bool first_fix = true;
+    static double meter_accumulator = 0.0;   // fraction of a metre not yet handed to the odometer
+
+    // Only trust a position that is fresh and good quality:
+    // at least 5 satellites and a low HDOP (HDOP = position error estimate).
+    if (sats_used < 5 || hdop >= 3.5f || !gps_location_updated()) return;
+
+    double current_lat = gps_get_lat();
+    double current_lon = gps_get_lon();
+
+    // Very first position: nothing to measure from yet, just remember it.
+    if (first_fix) {
+        last_lat = current_lat;
+        last_lon = current_lon;
+        first_fix = false;
+        return;
+    }
+
+    double meters = gps_distance_between(last_lat, last_lon, current_lat, current_lon);
+
+    // A parked car's GPS position still wanders by a metre or so. Only count
+    // the step if we are really moving and the step is a believable size.
+    if (speed_mph > GPS_MIN_VALID_MPH && meters > 0.05 && meters < 100.0) {
+        meter_accumulator += meters;
+
+        if (meter_accumulator >= 1.0) {
+            uint32_t whole = (uint32_t)meter_accumulator;
+            odometer_add_meters(whole);
+            meter_accumulator -= whole;
+        }
+    }
+
+    last_lat = current_lat;
+    last_lon = current_lon;
+}
+
+#if ENABLE_LOGS
+// Writes one GPS status line to the log and to the on-screen debug label.
+static void log_gps_status(bool has_fix, float speed_mph, int sats_used, float hdop) {
+    struct tm nz_tm = {0};
+    bool have_nz_time = gps_get_nz_local_time(&nz_tm);
+
+    ESP_LOGI(TAG_GPS,
+            "GPS Fix: %s | Speed: %.0f MPH | Sats Used: %d | HDOP: %.1f | NZ Time: %02d:%02d:%02d",
+            has_fix ? "YES" : "NO",
+            speed_mph,
+            sats_used,
+            hdop,
+            have_nz_time ? nz_tm.tm_hour : -1,
+            have_nz_time ? nz_tm.tm_min  : -1,
+            have_nz_time ? nz_tm.tm_sec  : -1);
+
+    // static: lv_async_call() reads this buffer later, on the LVGL task.
+    static char gps_debug_buf[80];
+    snprintf(gps_debug_buf, sizeof(gps_debug_buf),
+            "Fix:%s\nSpd:%.0f\nSats:%d\nHDOP:%.1f\n%02d:%02d:%02d",
+            has_fix ? "Y" : "N",
+            speed_mph,
+            sats_used,
+            hdop,
+            have_nz_time ? nz_tm.tm_hour : -1,
+            have_nz_time ? nz_tm.tm_min  : -1,
+            have_nz_time ? nz_tm.tm_sec  : -1);
+    lv_async_call(gps_debug_label_cb, gps_debug_buf);
+}
+#endif
+
+// Background task: reads the GPS module's serial data, publishes the speed
+// for the display, and adds distance travelled to the odometer.
+void gps_task(void *arg) {
+    uint8_t buf[128];
 
     while (true) {
+        // Wait for the next chunk of text from the GPS module...
         int len = uart_read_bytes(GPS_UART_NUM, buf, sizeof(buf), portMAX_DELAY);
         #if ENABLE_LOGS
             if (len > 0) {
@@ -117,6 +187,7 @@ void gps_task(void *arg) {
                 ESP_LOGW(TAG_GPS, "uart_read_bytes error: %d", len);
             }
         #endif
+        // ...and hand it to the decoder one character at a time.
         for (int i = 0; i < len; i++) {
             gps_encode_char(buf[i]);
             gps_ubx_feed_byte(buf[i]);
@@ -125,80 +196,22 @@ void gps_task(void *arg) {
         bool has_fix = gps_has_fix();
         int  sats_used = gps_sats_used();
         float hdop     = gps_hdop();
-        float display_speed_mph = 0.0f;
+        float speed_mph = 0.0f;
 
         if (has_fix) {
-            float new_speed = gps_get_speed_mph();
-            display_speed_mph = new_speed;
-            // Odometer accumulation below stays tied to real GPS movement
-            // regardless of demo mode - only the display-facing field is
-            // gated, so distance travelled is never affected by what's
-            // shown on screen. See adc_task for the same pattern.
+            speed_mph = gps_get_speed_mph();
+            // Demo mode only blocks the value shown on screen. The odometer
+            // below always follows real GPS movement.
             if (!g_demo_mode) {
-                gauge_data_set_speed_mph(new_speed);
+                gauge_data_set_speed_mph(speed_mph);
             }
-
-            if (sats_used >= 5 && hdop < 3.5f && gps_location_updated()){
-                double current_lat = gps_get_lat();
-                double current_lon = gps_get_lon();
-
-                //------------------------------------------------//
-
-                if (first_fix) {
-                    last_lat = current_lat;
-                    last_lon = current_lon;
-                    first_fix = false;
-                    continue;
-                }
-
-                double meters = gps_distance_between(last_lat, last_lon, current_lat, current_lon);
-
-                // Filter GPS jitter (very important)
-                if (new_speed > GPS_MIN_VALID_MPH && meters > 0.05 && meters < 100.0) {
-                    static double meter_accumulator = 0.0;
-
-                    meter_accumulator += meters;
-
-                    if (meter_accumulator >= 1.0) {
-                        uint32_t whole = (uint32_t)meter_accumulator;
-                        odometer_add_meters(whole);
-                        meter_accumulator -= whole;
-                    }
-                }
-
-                last_lat = current_lat;
-                last_lon = current_lon;
-            }
-
-
+            add_distance_to_odometer(speed_mph, sats_used, hdop);
         } else {
             gauge_data_set_speed_mph(0);
         }
+
         #if ENABLE_LOGS
-            struct tm nz_tm = {0};
-            bool have_nz_time = gps_get_nz_local_time(&nz_tm);
-
-            ESP_LOGI(TAG_GPS,
-                    "GPS Fix: %s | Speed: %.0f MPH | Sats Used: %d | HDOP: %.1f | NZ Time: %02d:%02d:%02d",
-                    has_fix ? "YES" : "NO",
-                    display_speed_mph,
-                    sats_used,
-                    hdop,
-                    have_nz_time ? nz_tm.tm_hour : -1,
-                    have_nz_time ? nz_tm.tm_min  : -1,
-                    have_nz_time ? nz_tm.tm_sec  : -1);
-
-            static char gps_debug_buf[80];
-            snprintf(gps_debug_buf, sizeof(gps_debug_buf),
-                    "Fix:%s\nSpd:%.0f\nSats:%d\nHDOP:%.1f\n%02d:%02d:%02d",
-                    has_fix ? "Y" : "N",
-                    display_speed_mph,
-                    sats_used,
-                    hdop,
-                    have_nz_time ? nz_tm.tm_hour : -1,
-                    have_nz_time ? nz_tm.tm_min  : -1,
-                    have_nz_time ? nz_tm.tm_sec  : -1);
-            lv_async_call(gps_debug_label_cb, gps_debug_buf);
+            log_gps_status(has_fix, speed_mph, sats_used, hdop);
         #endif
         vTaskDelay(1);
     }

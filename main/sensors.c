@@ -2,12 +2,14 @@
 #include "shared_state.h"
 #include "gauge_ui.h"
 #include "afr.h"
+#include "voice_alert.h"
 #include "build_config.h"
 #include "ui.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
-#include "driver/pulse_cnt.h"
+#include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -32,11 +34,12 @@ static const char *TAG_RPM = "RPM";
 #define WATER_TEMP_ADC_CHANNEL ADC_CHANNEL_4
 #define TEMP_UPDATE_DELAY 250 // 4 updates a second
 
-// Sender node: SENSOR_SUPPLY --[R_PULLUP]-- (node, straight into the ADC pin,
-// no external divider) --[sender]-- GND, with a 100nF cap on the node for
-// noise filtering. R_PULLUP is R1, ERJU6RD4700V (470R) per netlist/BOM -
-// confirmed authoritative over both the 1k the schematic trace suggested and
-// the 10k firmware previously assumed.
+// How the sender is wired (full circuit in CLAUDE.md Sec.3):
+//   3.3 V --[R_PULLUP 470R]--+--[sender]-- GND
+//                            |
+//                            +--> ADC pin (through a filter)
+// The sender's resistance falls as the engine warms up, so the voltage at the
+// ADC pin falls too: about 2.9 V when very cold, about 0.36 V at 100 C.
 #define R_PULLUP       470.0f
 #define SENSOR_SUPPLY  3.3f
 
@@ -109,80 +112,197 @@ static int sample_avg_adc1_mv(adc_channel_t adc_channel, int samples) {
     return millivolts;
 }
 
-// Configures GPIO 47 as a PCNT (pulse counter) input, counting rising edges
-// from the ignition coil signal after the H11L1 optoisolator's clean logic
-// output. RPM is derived by periodically reading and clearing this count.
-static pcnt_unit_handle_t rpm_pcnt_unit = NULL;
+// The "TEMP DIAGNOSTIC" RPM logs below print at most once per this period.
+#define RPM_DIAG_LOG_PERIOD_MS 1000
 
-void rpm_pcnt_init(void) {
-    // Counter can hold -1..30000 pulses before wrapping - far more headroom
-    // than any real reading between two rpm_read_and_reset() calls needs.
-    pcnt_unit_config_t unit_config = {
-        .high_limit = 30000,
-        .low_limit = -1,
-    };
-    // Allocates the actual PCNT hardware unit that does the counting.
-    ESP_ERROR_CHECK(pcnt_new_unit(&unit_config, &rpm_pcnt_unit));
-
-    // Tells the hardware to ignore any pulse shorter than 1000ns (1us) - a
-    // hardware-level debounce so electrical noise on the signal can't be
-    // miscounted as real ignition pulses.
-    pcnt_glitch_filter_config_t filter_config = {
-        .max_glitch_ns = 1000,  // ignore sub-microsecond noise glitches
-    };
-    // Applies that glitch filter to the unit just created.
-    ESP_ERROR_CHECK(pcnt_unit_set_glitch_filter(rpm_pcnt_unit, &filter_config));
-
-    // Picks which GPIO the counter watches for edges; level_gpio_num = -1
-    // means "not gated by a second control pin", just count on that one pin.
-    pcnt_chan_config_t chan_config = {
-        .edge_gpio_num = RPM_PULSE_GPIO,
-        .level_gpio_num = -1,
-    };
-    pcnt_channel_handle_t chan = NULL;
-    // Creates a counting "channel" on the unit, wired to the GPIO above.
-    ESP_ERROR_CHECK(pcnt_new_channel(rpm_pcnt_unit, &chan_config, &chan));
-    // Configures what an edge actually does: do nothing (HOLD) on the
-    // signal's rising edge, and count up (INCREASE) on its falling edge -
-    // per CLAUDE.md Sec.5, the signal idles HIGH and the opto pulls it LOW
-    // on each spark, so the falling edge is the actual spark event (the
-    // rising edge is just the pulse ending, not precisely timed).
-    ESP_ERROR_CHECK(pcnt_channel_set_edge_action(chan,
-        PCNT_CHANNEL_EDGE_ACTION_HOLD, PCNT_CHANNEL_EDGE_ACTION_INCREASE));
-
-    // Powers on the PCNT unit so it's ready to count.
-    ESP_ERROR_CHECK(pcnt_unit_enable(rpm_pcnt_unit));
-    // Zeroes the count so old/startup noise isn't included in the first reading.
-    ESP_ERROR_CHECK(pcnt_unit_clear_count(rpm_pcnt_unit));
-    // Starts the unit actually counting incoming pulses.
-    ESP_ERROR_CHECK(pcnt_unit_start(rpm_pcnt_unit));
+// Returns true at most once per RPM_DIAG_LOG_PERIOD_MS. Each log site keeps
+// its own *last_ms, so the sites don't affect each other.
+static bool rpm_diag_log_due(int64_t *last_ms) {
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    if (now_ms - *last_ms < RPM_DIAG_LOG_PERIOD_MS) return false;
+    *last_ms = now_ms;
+    return true;
 }
 
-// Reads and clears the pulse count, converting it into an instantaneous RPM
-// figure using the elapsed time since the last call.
-static int rpm_read_and_reset(void) {
-    static int64_t last_read_us = 0;
-    int64_t now_us = esp_timer_get_time();
-    int64_t elapsed_us = (last_read_us == 0) ? ((int64_t)RPM_SAMPLE_MS * 1000) : (now_us - last_read_us);
-    last_read_us = now_us;
+//------------------------------- RPM (GPIO47) -------------------------------//
+// How RPM is measured, in plain terms (CLAUDE.md Sec.5):
+//   - GPIO47 drops from HIGH to LOW once per spark.
+//   - Each drop triggers rpm_spark_isr(), which notes the time and works out
+//     the gap since the previous spark.
+//   - RPM comes from that gap: a short gap means a fast engine. Timing the gap
+//     (instead of counting sparks per quarter second, as this used to) gives a
+//     fine-grained reading rather than one that moves in 120 RPM steps.
+//   - The last few gaps are kept and the MIDDLE one (the median) is used, so
+//     one missed or extra spark cannot make the needle kick.
 
-    int count = 0;
-    pcnt_unit_get_count(rpm_pcnt_unit, &count);
-    pcnt_unit_clear_count(rpm_pcnt_unit);
+// After a spark the coil "rings" and can produce extra false edges. Any edge
+// this soon after an accepted spark is ignored. 2 ms is the shortest the
+// ignore-window ever gets (it still allows 15000 RPM).
+#define RPM_BLANK_US        2000
+
+// The ringing can outlast 2 ms, so the ignore-window also stretches with engine
+// speed: it is this percentage of the usual spark-to-spark gap (about 17 ms
+// at idle), never less than RPM_BLANK_US.
+//
+// "Usual gap" is the SHORTER of the latest gap and the median of the recent
+// gaps. Using the latest gap alone went wrong after one freak long gap (a
+// missed spark): the window became so long that the next few real sparks
+// were thrown away. Using the median alone would be too slow to follow the
+// engine picking up from cranking speed. The shorter of the two is safe in
+// both cases.
+#define RPM_BLANK_PERCENT   40
+
+// No spark for this long means the engine has stopped: show 0.
+#define RPM_TIMEOUT_US      500000
+
+// How many recent spark gaps the median is taken over. Bigger = steadier but
+// slower to follow a quick blip of the throttle.
+#define RPM_MEDIAN_GAPS     5
+
+// No RPM is shown until this many gaps have been timed since the engine
+// started turning. Straight after a start the ignore-window is still at its
+// 2 ms minimum, so the very first "gap" can be coil ringing; with only that
+// one gap to go on the needle used to kick to full scale. With three, the
+// median ignores it.
+#define RPM_MIN_GAPS        3
+
+// The published RPM is rounded to this, so the last digit doesn't flicker.
+#define RPM_DISPLAY_STEP    10
+
+// Everything below is shared between rpm_spark_isr() (runs the instant a
+// spark arrives, interrupting whatever else is going on) and rpm_read()
+// (called from adc_task). The lock stops one reading while the other is
+// half way through changing the values.
+static portMUX_TYPE s_rpm_lock = portMUX_INITIALIZER_UNLOCKED;
+static int64_t  s_last_spark_us = 0;              // time of the last accepted spark (0 = none yet)
+static uint32_t s_spark_gaps_us[RPM_MEDIAN_GAPS]; // most recent gaps between sparks
+static int      s_gap_count = 0;                  // how many entries of s_spark_gaps_us are valid
+static int      s_next_gap_slot = 0;              // where the next gap will be stored
+static uint32_t s_median_gap_us = 0;              // middle value of the gaps held (0 = none yet)
+static uint32_t s_blank_us = RPM_BLANK_US;        // current ignore-window after a spark
+static uint32_t s_sparks_accepted = 0;            // running totals, for the diagnostic log only
+static uint32_t s_edges_blanked = 0;
+
+// Returns the middle value (the median) of the gaps currently held. Call
+// with the lock held and at least one gap stored.
+static uint32_t IRAM_ATTR rpm_median_gap_us(void) {
+    // Sort a private copy (smallest first) and take the middle one.
+    uint32_t sorted[RPM_MEDIAN_GAPS];
+    for (int i = 0; i < s_gap_count; i++) {
+        uint32_t gap = s_spark_gaps_us[i];
+        int j = i - 1;
+        while (j >= 0 && sorted[j] > gap) {
+            sorted[j + 1] = sorted[j];
+            j--;
+        }
+        sorted[j + 1] = gap;
+    }
+    return sorted[s_gap_count / 2];
+}
+
+// Runs on every falling edge of GPIO47. Kept short: it records the timing
+// and updates the median; rpm_read() turns that into RPM later.
+//
+// IRAM_ATTR (and everything it calls being IRAM_ATTR too) keeps this code in
+// RAM, so it still runs on time while the flash chip is busy with a write
+// (the odometer save every 100 m). Without that, sparks arriving during a
+// save were timed late or merged together, and the RPM dipped.
+static void IRAM_ATTR rpm_spark_isr(void *arg) {
+    int64_t now_us = esp_timer_get_time();
+
+    portENTER_CRITICAL_ISR(&s_rpm_lock);
+    int64_t gap_us = now_us - s_last_spark_us;
+    bool first_spark = (s_last_spark_us == 0);
+
+    if (!first_spark && gap_us < s_blank_us) {
+        // Too soon after the last spark: coil ringing, not a real spark.
+        s_edges_blanked++;
+    } else {
+        if (first_spark || gap_us > RPM_TIMEOUT_US) {
+            // Engine was stopped: old gaps are meaningless, start afresh.
+            s_gap_count = 0;
+            s_next_gap_slot = 0;
+            s_median_gap_us = 0;
+            s_blank_us = RPM_BLANK_US;
+        } else {
+            s_spark_gaps_us[s_next_gap_slot] = (uint32_t)gap_us;
+            s_next_gap_slot = (s_next_gap_slot + 1) % RPM_MEDIAN_GAPS;
+            if (s_gap_count < RPM_MEDIAN_GAPS) s_gap_count++;
+            s_median_gap_us = rpm_median_gap_us();
+
+            // See RPM_BLANK_PERCENT for why the shorter of the two is used.
+            uint32_t usual_gap_us = ((uint32_t)gap_us < s_median_gap_us)
+                ? (uint32_t)gap_us : s_median_gap_us;
+            uint32_t blank_us = usual_gap_us / 100 * RPM_BLANK_PERCENT;
+            s_blank_us = (blank_us > RPM_BLANK_US) ? blank_us : RPM_BLANK_US;
+        }
+        s_last_spark_us = now_us;
+        s_sparks_accepted++;
+    }
+    portEXIT_CRITICAL_ISR(&s_rpm_lock);
+}
+
+// Sets up GPIO47 so that rpm_spark_isr() runs on every spark.
+void rpm_init(void) {
+    gpio_config_t pin_config = {
+        .pin_bit_mask = 1ULL << RPM_PULSE_GPIO,
+        .mode = GPIO_MODE_INPUT,
+        // The carrier board already pulls this pin HIGH (R5). The internal
+        // pull-up only matters on the bench with the carrier board unplugged,
+        // where the pin would otherwise float and invent sparks.
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_NEGEDGE,   // falling edge = spark
+    };
+    ESP_ERROR_CHECK(gpio_config(&pin_config));
+
+    // ESP_INTR_FLAG_IRAM lets the spark interrupt keep running during flash
+    // writes (see rpm_spark_isr). It only takes effect if this is the call
+    // that starts the per-pin interrupt service. If a driver has started it
+    // already, it keeps that driver's settings and all we can do is say so.
+    esp_err_t err = gpio_install_isr_service(ESP_INTR_FLAG_IRAM);
+    if (err == ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG_RPM, "GPIO interrupt service was already started by another driver - "
+                 "RPM may dip briefly during flash writes");
+    } else {
+        ESP_ERROR_CHECK(err);
+    }
+    ESP_ERROR_CHECK(gpio_isr_handler_add(RPM_PULSE_GPIO, rpm_spark_isr, NULL));
+}
+
+// Returns the current engine speed in RPM (not rounded), or 0 if the engine
+// is stopped or has only just started turning.
+static int rpm_read(void) {
+    // Take a private copy of the shared values, so the lock is held only briefly.
+    portENTER_CRITICAL(&s_rpm_lock);
+    int gap_count = s_gap_count;
+    int64_t last_spark_us = s_last_spark_us;
+    uint32_t median_gap_us = s_median_gap_us;
+    uint32_t sparks_accepted = s_sparks_accepted;
+    uint32_t edges_blanked = s_edges_blanked;
+    portEXIT_CRITICAL(&s_rpm_lock);
 
     // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed working.
-    // Prints the raw PCNT count every sample regardless of value, unlike the
-    // rpm= log in adc_task which only logs on change - if count never leaves
-    // 0 while the engine runs, that's a hardware-side signal problem (GPIO47
-    // never toggling), not a firmware one.
-    ESP_LOGI("RPM_RAW", "raw_pcnt_count=%d elapsed_us=%lld", count, (long long)elapsed_us);
+    // Prints once a second regardless of value. "sparks" should climb by
+    // about RPM/30 each second while the engine runs; if it never moves,
+    // that's a hardware-side signal problem (GPIO47 never toggling), not a
+    // firmware one. "blanked" counts edges ignored as coil ringing.
+    static int64_t last_diag_ms = 0;
+    if (rpm_diag_log_due(&last_diag_ms)) {
+        ESP_LOGI("RPM_RAW", "sparks=%lu blanked=%lu gaps_held=%d",
+                 (unsigned long)sparks_accepted, (unsigned long)edges_blanked, gap_count);
+    }
 
-    if (count <= 0 || elapsed_us <= 0) return 0;
+    bool engine_stopped = (last_spark_us == 0)
+        || (esp_timer_get_time() - last_spark_us > RPM_TIMEOUT_US);
+    if (engine_stopped || gap_count < RPM_MIN_GAPS) return 0;
 
-    // rpm = (pulses / pulses_per_rev) / (elapsed_us / 60e6)
-    return (int)(((int64_t)count * 60000000LL) / (RPM_PULSES_PER_REV * elapsed_us));
+    // 60,000,000 microseconds in a minute, RPM_PULSES_PER_REV sparks per turn.
+    return (int)(60000000LL / ((int64_t)RPM_PULSES_PER_REV * median_gap_us));
 }
 
+// Works out the sender's resistance from the voltage at the ADC pin. Returns
+// TEMP_R_INVALID if the voltage means the sender is unplugged or shorted.
 static float read_temp_resistance(int millivolts) {
     if (millivolts >= TEMP_OPEN_MV || millivolts <= TEMP_SHORT_MV) {
         return TEMP_R_INVALID;
@@ -191,87 +311,107 @@ static float read_temp_resistance(int millivolts) {
     return R_PULLUP * (v / (SENSOR_SUPPLY - v));
 }
 
-// NTC Beta-model conversion (CLAUDE.md Sec.3): R25=730R, Beta=3763.
+// Converts the sender's resistance to degrees C using the standard NTC
+// "Beta" formula (CLAUDE.md Sec.3): R25=730R, Beta=3763.
 static float resistance_to_C(float R) {
     float inv_t = 1.0f / TEMP_T0_KELVIN + logf(R / TEMP_R25_OHMS) / TEMP_BETA;
     return 1.0f / inv_t - 273.15f;
 }
 
+// Reads the coolant temperature once and publishes it for the display.
+static void sample_coolant_temp(void) {
+    // Smoothed temperature, kept between calls. Negative means "no reading yet".
+    static float water_filtered = -1;
+
+    int mv_water = sample_avg_adc1_mv(WATER_TEMP_ADC_CHANNEL, FILTER_SAMPLES_DEFAULT);
+    float R_water = read_temp_resistance(mv_water);
+    bool water_sensor_connected = (R_water != TEMP_R_INVALID);
+    if (!g_demo_mode) {
+        gauge_data_set_water_temp_valid(water_sensor_connected);
+    }
+    if (!water_sensor_connected) return;
+
+    float water_new = resistance_to_C(R_water);
+
+    if (water_filtered < 0) water_filtered = water_new;
+
+    // Smoothing: each new sample only moves the shown value 5% of the way,
+    // so the needle glides instead of twitching.
+    water_filtered = water_filtered * 0.95f + water_new * 0.05f;
+
+    if (!g_demo_mode) {
+        gauge_data_set_water_temp_c(water_filtered);
+    }
+
+    // Always given the REAL temperature, even in demo mode, so the demo sweep
+    // never sets off a spoken warning.
+    voice_alert_coolant_update(water_filtered);
+
+    #if ENABLE_LOGS
+        // Log only when the whole-degree value changes.
+        static int last_logged_water_temp_c = INT32_MIN;
+        int water_temp_c_int = (int)water_filtered;
+        if (water_temp_c_int != last_logged_water_temp_c) {
+            last_logged_water_temp_c = water_temp_c_int;
+            ESP_LOGI(TAG_TEMP, "Water: %.1fC", water_filtered);
+            //ESP_LOGI(TAG_TEMP, "mv_water=%d R_water=%.1f", mv_water, R_water);
+        }
+    #endif
+}
+
+// Reads the RPM once, publishes it for the display, and lets the AFR heater
+// logic see it (the heater only switches on once the engine is running).
+static void sample_rpm(void) {
+    int rpm = rpm_read();
+    // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed
+    // working. Printed once a second (unlike the dedup'd rpm= log below,
+    // which only prints on change and so would print exactly once
+    // if rpm is stuck at 0) - confirms each second whether demo mode
+    // is gating the write to the shared gauge data (it shouldn't be,
+    // if you're seeing real 0 on the dash and not a demo sweep).
+    static int64_t last_diag_ms = 0;
+    if (rpm_diag_log_due(&last_diag_ms)) {
+        ESP_LOGI("RPM_RAW", "computed_rpm=%d g_demo_mode=%d", rpm, (int)g_demo_mode);
+    }
+    if (!g_demo_mode) {
+        // Rounded to the nearest RPM_DISPLAY_STEP for the screen.
+        int rpm_shown = ((rpm + RPM_DISPLAY_STEP / 2) / RPM_DISPLAY_STEP) * RPM_DISPLAY_STEP;
+        gauge_data_set_rpm(rpm_shown);
+    }
+    // Always given the REAL rpm, even in demo mode: this controls a real heater.
+    update_afr_power_gate(rpm);
+    #if ENABLE_LOGS
+        // Log when the value changes, but no more than once a second.
+        static int last_logged_rpm = INT32_MIN;
+        static int64_t last_rpm_log_ms = 0;
+        if (rpm != last_logged_rpm && rpm_diag_log_due(&last_rpm_log_ms)) {
+            last_logged_rpm = rpm;
+            ESP_LOGI(TAG_RPM, "rpm=%d", rpm);
+        }
+    #endif
+}
+
+// Background task: measures coolant temperature and RPM, each on its own
+// schedule (temperature every 250 ms, RPM every RPM_SAMPLE_MS).
+//
+// Keeps measuring even in demo mode. Demo mode only stops the real values
+// being copied to the display (the "if (!g_demo_mode)" checks above), so the
+// real sensors and demo_task never fight over the same numbers.
 void adc_task(void *arg) {
-    // Main analog/pulse acquisition loop.  Each sensor group has its own
-    // cadence so slow-changing values like temp do not waste cycles.
-    //
-    // Always runs, even while g_demo_mode is on - real sensors keep being
-    // sampled and logged (useful diagnostic, and update_afr_power_gate()
-    // must always reflect real RPM regardless of what's on screen - see
-    // g_afr_enabled's comment). Only the writes into the shared gauge data
-    // that feed the display are skipped while demo mode owns them, so this
-    // task and demo_task never race over the same fields.
     int64_t last_temp_ms = 0;
     int64_t last_rpm_ms  = 0;
-    static float water_filtered = -1;
-    int last_logged_water_temp_c = INT32_MIN;
-    int last_logged_rpm = INT32_MIN;
-
 
     while (1) {
         int64_t now_ms = esp_timer_get_time() / 1000;
 
-        // ---------- Temperature Update ---------- //
         if (now_ms - last_temp_ms >= TEMP_UPDATE_DELAY) {
             last_temp_ms = now_ms;
-
-            // Water temp (ADC1)
-            int mv_water = sample_avg_adc1_mv(WATER_TEMP_ADC_CHANNEL, FILTER_SAMPLES_DEFAULT);
-            float R_water = read_temp_resistance(mv_water);
-            bool water_sensor_connected = (R_water != TEMP_R_INVALID);
-            if (!g_demo_mode) {
-                gauge_data_set_water_temp_valid(water_sensor_connected);
-            }
-
-            if (water_sensor_connected) {
-                float water_new = resistance_to_C(R_water);
-
-                if (water_filtered < 0) water_filtered = water_new;
-
-                water_filtered = water_filtered * 0.95f + water_new * 0.05f;
-
-                if (!g_demo_mode) {
-                    gauge_data_set_water_temp_c(water_filtered);
-                }
-
-                #if ENABLE_LOGS
-                    int water_temp_c_int = (int)water_filtered;
-                    if (water_temp_c_int != last_logged_water_temp_c) {
-                        last_logged_water_temp_c = water_temp_c_int;
-                        ESP_LOGI(TAG_TEMP, "Water: %.1fC", water_filtered);
-                        //ESP_LOGI(TAG_TEMP, "mv_water=%d R_water=%.1f", mv_water, R_water);
-                    }
-                #endif
-            }
+            sample_coolant_temp();
         }
 
-        // ---------- RPM / AFR power gate ---------- //
         if (now_ms - last_rpm_ms >= RPM_SAMPLE_MS) {
             last_rpm_ms = now_ms;
-            int rpm = rpm_read_and_reset();
-            // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed
-            // working. Unconditional (unlike the dedup'd rpm= log below,
-            // which only prints on change and so would print exactly once
-            // if rpm is stuck at 0) - confirms every cycle whether demo mode
-            // is gating the write to the shared gauge data (it shouldn't be,
-            // if you're seeing real 0 on the dash and not a demo sweep).
-            ESP_LOGI("RPM_RAW", "computed_rpm=%d g_demo_mode=%d", rpm, (int)g_demo_mode);
-            if (!g_demo_mode) {
-                gauge_data_set_rpm(rpm);
-            }
-            update_afr_power_gate(rpm);
-            #if ENABLE_LOGS
-                if (rpm != last_logged_rpm) {
-                    last_logged_rpm = rpm;
-                    ESP_LOGI(TAG_RPM, "rpm=%d", rpm);
-                }
-            #endif
+            sample_rpm();
         }
 
         vTaskDelay(pdMS_TO_TICKS(ADC_UPDATE_PERIOD_MS));
@@ -305,8 +445,11 @@ void update_rpm(int rpm) {
     // boundary intact, and that ui_RpmD is still the widget type
     // set_needle_rotation() expects (in case a SquareLine re-export changed
     // it again since the last fix).
-    ESP_LOGI("RPM_RAW", "update_rpm received=%d angle=%d is_image=%d",
-             rpm, rpm_angle, (int)lv_obj_check_type(ui_RpmD, &lv_image_class));
+    static int64_t last_diag_ms = 0;
+    if (rpm_diag_log_due(&last_diag_ms)) {
+        ESP_LOGI("RPM_RAW", "update_rpm received=%d angle=%d is_image=%d",
+                 rpm, rpm_angle, (int)lv_obj_check_type(ui_RpmD, &lv_image_class));
+    }
     gauge_channel_t ch = { .value_label = ui_RpmV, .mirror_label = NULL, .needle = ui_RpmD, .log_tag = "RPM", .angle_min = RPM_NEEDLE_ANGLE_0RPM, .angle_max = RPM_NEEDLE_ANGLE_MAX_RPM, .decimals = 0 };
     update_gauge_channel(&ch, rpm, rpm_angle);
 }

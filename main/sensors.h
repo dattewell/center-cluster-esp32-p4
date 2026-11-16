@@ -4,7 +4,7 @@
 //-------------RPM (coil/distributor via H11L1 optoisolator) - GPIO 47-------------//
 #define RPM_PULSE_GPIO       47
 #define RPM_PULSES_PER_REV   2      // 4-cyl, 4-stroke: cylinders / 2
-#define RPM_SAMPLE_MS        250    // how often the pulse count is turned into an RPM figure
+#define RPM_SAMPLE_MS        50     // how often a fresh RPM figure is published for the display
 
 // RPM dial angle range, calibrated against the dial artwork. Max value also
 // shared with demo.c's synthetic sweep.
@@ -19,12 +19,12 @@
 #define TEMP_GAUGE_MAX_VALUE     120.0f
 
 // One-time ADC1 unit + calibration-scheme init. Call once from app_main(),
-// before rpm_pcnt_init()/adc_task().
+// before rpm_init()/adc_task().
 void adc_global_init(void);
 
-// Configures GPIO47 as a PCNT (pulse counter) input for the ignition coil
-// signal. Call once from app_main().
-void rpm_pcnt_init(void);
+// Sets up GPIO47 to time the gap between ignition sparks, which is what RPM
+// is worked out from. Call once from app_main().
+void rpm_init(void);
 
 // Main analog/pulse acquisition loop: samples coolant temp and RPM on their
 // own cadences, updates the shared gauge data bus, and drives the AFR power
