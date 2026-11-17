@@ -27,3 +27,7 @@ void gps_task(void *arg);
 // Refreshes the GPS local-time labels (ui_TimeV / ui_TimeV2), blanking both
 // while GPS doesn't have a valid time yet. Called every gauge_timer tick.
 void update_gps_time_display(void);
+
+// Refreshes the on-screen GPS status text. Call only from the LVGL task
+// (gauge_timer).
+void update_gps_debug_label(void);

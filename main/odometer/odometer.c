@@ -37,7 +37,7 @@
 // Starting value used ONLY when flash holds no valid odometer record (a brand
 // new or erased module). Once a record has been saved, changing this number
 // has no effect - the saved value always wins.
-#define DEFAULT_ODOMETER_MILES 97000
+#define DEFAULT_ODOMETER_MILES 97018
 
 static const char *TAG = "ODOMETER";
 

@@ -1,7 +1,9 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  # 9.6 since 2026-11-17: SquareLine Studio 1.6.3 exports for LVGL 9.6 and
+  # that code does not build against 9.5.
   lvgl/lvgl:
-    version: "9.5.*"
+    version: "9.6.*"
     public: true
   # esp_lvgl_port (was pinned to 2.8.0) removed 2026-10-29: Waveshare BSP
   # 3.x runs LVGL through espressif/esp_lvgl_adapter instead, pulled in by

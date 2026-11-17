@@ -425,11 +425,11 @@ void update_water_temp(float new_value, bool valid) {
         lv_label_set_text(ui_TempV, "--");
     }
     if (!valid) {
-        lv_obj_add_flag(ui_TempD, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui_TempD, true);
         return;
     }
 
-    lv_obj_remove_flag(ui_TempD, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui_TempD, false);
     int16_t temp_angle = (int16_t)(TEMP_NEEDLE_ANGLE_MAX - (new_value - TEMP_GAUGE_MIN_VALUE)
         * (TEMP_NEEDLE_ANGLE_MAX - TEMP_NEEDLE_ANGLE_MIN) / (TEMP_GAUGE_MAX_VALUE - TEMP_GAUGE_MIN_VALUE));
     gauge_channel_t ch = { .value_label = ui_TempV, .mirror_label = NULL, .needle = ui_TempD, .log_tag = "TEMP", .angle_min = TEMP_NEEDLE_ANGLE_MIN, .angle_max = TEMP_NEEDLE_ANGLE_MAX, .decimals = 0 };

@@ -103,8 +103,8 @@ void update_afr(float new_value, afr_temp_state_t afr_state) {
             lv_label_set_text(ui_AfrV, "--");
             lv_label_set_text(ui_AfrV2, "--");
         }
-        lv_obj_add_flag(ui_AfrD, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(ui_AFRDoT, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui_AfrD, true);
+        lv_obj_set_hidden(ui_AFRDoT, true);
         last_quality = -1;
         return;
     }
@@ -114,19 +114,19 @@ void update_afr(float new_value, afr_temp_state_t afr_state) {
             lv_label_set_text(ui_AfrV, "");
             lv_label_set_text(ui_AfrV2, "");
         }
-        lv_obj_add_flag(ui_AfrD, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(ui_AFRDoT, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui_AfrD, true);
+        lv_obj_set_hidden(ui_AFRDoT, true);
         last_quality = -1;
         return;
     }
 
-    lv_obj_remove_flag(ui_AfrD, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui_AfrD, false);
     int16_t afr_angle = (int16_t)((new_value - AFR_GAUGE_MIN_VALUE) * (AFR_NEEDLE_ANGLE_MAX - AFR_NEEDLE_ANGLE_MIN)
         / (AFR_GAUGE_MAX_VALUE - AFR_GAUGE_MIN_VALUE) + AFR_NEEDLE_ANGLE_MIN);
     gauge_channel_t ch = { .value_label = ui_AfrV, .mirror_label = ui_AfrV2, .needle = ui_AfrD, .log_tag = "AFR", .angle_min = AFR_NEEDLE_ANGLE_MIN, .angle_max = AFR_NEEDLE_ANGLE_MAX, .decimals = 1 };
     update_gauge_channel(&ch, new_value, afr_angle);
 
-    lv_obj_remove_flag(ui_AFRDoT, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui_AFRDoT, false);
     afr_quality_t quality = afr_classify_quality(new_value);
     if ((int)quality != last_quality) {
         lv_obj_set_style_bg_color(ui_AFRDoT, lv_color_hex(afr_quality_color(quality)), LV_PART_MAIN | LV_STATE_DEFAULT);

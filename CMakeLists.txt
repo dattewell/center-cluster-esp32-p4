@@ -19,4 +19,12 @@ add_compile_options(-Wno-format)
 # survives a fresh `idf.py build` after deleting it).
 idf_build_set_property(COMPILE_OPTIONS "-I${CMAKE_SOURCE_DIR}/main" APPEND)
 
+# LVGL 9.6 (2026-11-17): with LV_USE_PPA on, LVGL's private header pulls in
+# the ESP PPA driver's "driver/ppa.h". LVGL itself can see that driver, but
+# other managed components that include LVGL's private header cannot
+# (espressif/esp_lv_decoder failed with "driver/ppa.h: No such file").
+# Same remedy as above: make the header visible project-wide instead of
+# editing a managed component.
+idf_build_set_property(COMPILE_OPTIONS "-I$ENV{IDF_PATH}/components/esp_driver_ppa/include" APPEND)
+
 project(center-cluster-esp32-p4)

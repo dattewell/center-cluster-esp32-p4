@@ -12,6 +12,8 @@
 #include "freertos/task.h"
 #include <time.h>
 #include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
 
 static const char *TAG_GPS = "GPS_SENSOR";
 
@@ -95,9 +97,44 @@ void update_gps_time_display(void) {
     }
 }
 
-// LVGL async callback: applies a formatted GPS status string to ui_GPSDEBUG.
-static void gps_debug_label_cb(void *user_data) {
-    lv_label_set_text(ui_GPSDEBUG, (const char *)user_data);
+// Refreshes the small GPS status text (ui_GPSDEBUG) on the main speedo screen.
+// Called from gauge_timer, so it runs on the LVGL task like every other
+// screen update.
+//
+// This used to be done from gps_task with lv_async_call(). LVGL is not safe to
+// call from another task, and gps_task did it about 30 times a second while
+// the LVGL task was busy on the other CPU core. Every so often the two
+// collided, LVGL's memory was corrupted and the dash crashed and restarted
+// (the core dumps of 2026-11 show it). Rule: only the LVGL task touches LVGL;
+// other tasks publish values and gauge_timer puts them on the screen.
+void update_gps_debug_label(void) {
+    #if ENABLE_LOGS
+        static int64_t last_update_ms = 0;
+        int64_t now_ms = esp_timer_get_time() / 1000;
+        if (now_ms - last_update_ms < 500) return;   // twice a second is plenty
+        last_update_ms = now_ms;
+
+        if (ui_GPSDEBUG == NULL) return;
+
+        struct tm nz_tm = {0};
+        bool have_nz_time = gps_get_nz_local_time(&nz_tm);
+        bool has_fix = gps_has_fix();
+
+        char text[80];
+        snprintf(text, sizeof(text),
+                "Fix:%s\nSpd:%.0f\nSats:%d\nHDOP:%.1f\n%02d:%02d:%02d",
+                has_fix ? "Y" : "N",
+                has_fix ? gps_get_speed_mph() : 0.0f,
+                gps_sats_used(),
+                gps_hdop(),
+                have_nz_time ? nz_tm.tm_hour : -1,
+                have_nz_time ? nz_tm.tm_min  : -1,
+                have_nz_time ? nz_tm.tm_sec  : -1);
+        // lv_label_set_text() takes its own copy of the text.
+        if (strcmp(lv_label_get_text(ui_GPSDEBUG), text) != 0) {
+            lv_label_set_text(ui_GPSDEBUG, text);
+        }
+    #endif
 }
 
 // Adds the distance travelled since the previous GPS position to the
@@ -142,33 +179,21 @@ static void add_distance_to_odometer(float speed_mph, int sats_used, float hdop)
 }
 
 #if ENABLE_LOGS
-// Writes one GPS status line to the log and to the on-screen debug label.
+// Writes one GPS status line to the log. Runs on gps_task, so it must not
+// touch LVGL (see update_gps_debug_label) and must not work out NZ local time:
+// that briefly changes the time zone setting, which would upset the clock
+// being drawn by the LVGL task at the same moment. The time logged here is
+// therefore straight from the satellites, in UTC.
 static void log_gps_status(bool has_fix, float speed_mph, int sats_used, float hdop) {
-    struct tm nz_tm = {0};
-    bool have_nz_time = gps_get_nz_local_time(&nz_tm);
-
     ESP_LOGI(TAG_GPS,
-            "GPS Fix: %s | Speed: %.0f MPH | Sats Used: %d | HDOP: %.1f | NZ Time: %02d:%02d:%02d",
+            "GPS Fix: %s | Speed: %.0f MPH | Sats Used: %d | HDOP: %.1f | UTC Time: %02d:%02d:%02d",
             has_fix ? "YES" : "NO",
             speed_mph,
             sats_used,
             hdop,
-            have_nz_time ? nz_tm.tm_hour : -1,
-            have_nz_time ? nz_tm.tm_min  : -1,
-            have_nz_time ? nz_tm.tm_sec  : -1);
-
-    // static: lv_async_call() reads this buffer later, on the LVGL task.
-    static char gps_debug_buf[80];
-    snprintf(gps_debug_buf, sizeof(gps_debug_buf),
-            "Fix:%s\nSpd:%.0f\nSats:%d\nHDOP:%.1f\n%02d:%02d:%02d",
-            has_fix ? "Y" : "N",
-            speed_mph,
-            sats_used,
-            hdop,
-            have_nz_time ? nz_tm.tm_hour : -1,
-            have_nz_time ? nz_tm.tm_min  : -1,
-            have_nz_time ? nz_tm.tm_sec  : -1);
-    lv_async_call(gps_debug_label_cb, gps_debug_buf);
+            gps_get_hour(),
+            gps_get_minute(),
+            gps_get_second());
 }
 #endif
 

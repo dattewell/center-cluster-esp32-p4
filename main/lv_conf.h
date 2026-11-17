@@ -1,6 +1,7 @@
 /**
  * @file lv_conf.h
- * Configuration file for v9.5.0
+ * Configuration file written for v9.5.0; project moved to LVGL 9.6.0 on
+ * 2026-11-17 (options 9.6 added are left at LVGL's defaults unless set below).
  *
  * ACTIVE as of 2026-08-15. Previously this file was the untouched v8.4.0
  * template and had NO effect on the build - CONFIG_LV_CONF_SKIP=y (LVGL's
@@ -41,8 +42,11 @@
    COLOR SETTINGS
  *====================*/
 
-/** Color depth: 1 (I1), 8 (L8), 16 (RGB565), 24 (RGB888), 32 (XRGB8888) */
-#define LV_COLOR_DEPTH 16
+/** Default pixel format. Replaces LV_COLOR_DEPTH, which LVGL 9.6 deprecated
+ *  (it used to be "#define LV_COLOR_DEPTH 16"). RGB565 is the 16-bit format
+ *  of this panel; LVGL now works LV_COLOR_DEPTH (16) out from this itself, so
+ *  code that still reads LV_COLOR_DEPTH, such as SquareLine's ui.c, is fine. */
+#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB565
 
 /*=========================
    STDLIB WRAPPER SETTINGS
@@ -99,8 +103,8 @@
      */
     #define LV_MEM_SIZE (200U * 1024U)          /**< [bytes] */
 
-    /** Size of the memory expand for `lv_malloc()` in bytes */
-    #define LV_MEM_POOL_EXPAND_SIZE 0
+    /* LV_MEM_POOL_EXPAND_SIZE (was 0 here) is deprecated in LVGL 9.6: the pool
+     * is the fixed LV_MEM_SIZE above and is never expanded. */
 
     /** Set an address for the memory pool instead of allocating it as a normal array. Can be in external SRAM too. */
     #define LV_MEM_ADR 0     /**< 0: unused*/
@@ -190,7 +194,15 @@
 #define LV_USE_DRAW_SW 1
 #if LV_USE_DRAW_SW == 1
     #define LV_DRAW_SW_SUPPORT_RGB565       1
-    #define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED       1
+    /* RGB565_SWAPPED (byte-swapped SPI panels) and I1 (1-bit monochrome
+     * panels, further down) are switched OFF, 2026-11-17. This display is plain
+     * RGB565 and every image is RGB565A8, so neither is ever drawn. Their
+     * drawing code sat in internal RAM (IRAM fast-mem) and used about 20 KB of
+     * it. Internal RAM had run so short that a build only a few hundred bytes
+     * bigger could not start: it boot-looped with "Could not reserve
+     * internal/DMA pool". Do not switch these back on without checking that
+     * the boot log still shows free internal RAM to spare. */
+    #define LV_DRAW_SW_SUPPORT_RGB565_SWAPPED       0
     #define LV_DRAW_SW_SUPPORT_RGB565A8     1
     #define LV_DRAW_SW_SUPPORT_RGB888       1
     #define LV_DRAW_SW_SUPPORT_XRGB8888     1
@@ -199,7 +211,7 @@
     #define LV_DRAW_SW_SUPPORT_L8           1
     #define LV_DRAW_SW_SUPPORT_AL88         1
     #define LV_DRAW_SW_SUPPORT_A8           1
-    #define LV_DRAW_SW_SUPPORT_I1           1
+    #define LV_DRAW_SW_SUPPORT_I1           0
 
     #define LV_DRAW_SW_I1_LUM_THRESHOLD 127
 
@@ -297,6 +309,11 @@
  * Asserts
  *-----------*/
 
+/* New in LVGL 9.6: the master switch for LVGL's general internal checks
+ * (LV_ASSERT / LV_ASSERT_MSG). 9.6 defaults it to 0; in 9.5 those checks were
+ * always on. Kept on so a detected internal error still stops at
+ * LV_ASSERT_HANDLER (below) instead of carrying on with bad data. */
+#define LV_USE_ASSERT               1
 #define LV_USE_ASSERT_NULL          1   /**< Check if the parameter is NULL. (Very fast, recommended) */
 #define LV_USE_ASSERT_MALLOC        1   /**< Checks is the memory is successfully allocated or no. (Very fast, recommended) */
 #define LV_USE_ASSERT_STYLE         0
@@ -308,7 +325,8 @@
  * pool-exhausted lv_malloc_zeroed() trips this instead of returning NULL
  * and corrupting state. See LV_MEM_SIZE comment for the incident history
  * this caught. */
-#define LV_ASSERT_HANDLER_INCLUDE <stdint.h>
+/* LV_ASSERT_HANDLER_INCLUDE used to be defined here (as <stdint.h>). LVGL
+ * 9.6 deprecated it and this handler needs no header, so it was removed. */
 #define LV_ASSERT_HANDLER while(1);     /**< Halt by default */
 
 /*-------------

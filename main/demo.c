@@ -68,7 +68,7 @@ void demo_badge_init(void) {
     lv_obj_set_style_pad_ver(s_demo_badge, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_radius(s_demo_badge, 6, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_align(s_demo_badge, LV_ALIGN_TOP_MID, 0, 6);
-    lv_obj_add_flag(s_demo_badge, LV_OBJ_FLAG_HIDDEN);   // g_demo_mode starts false
+    lv_obj_set_hidden(s_demo_badge, true);   // g_demo_mode starts false
 }
 
 lv_obj_t *demo_badge_widget(void) {
@@ -101,9 +101,9 @@ static void demo_switch_value_changed_cb(lv_event_t *e) {
     g_demo_mode = lv_obj_has_state(ui_DemoSwitch, LV_STATE_CHECKED);
 
     if (g_demo_mode) {
-        lv_obj_remove_flag(s_demo_badge, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_demo_badge, false);
     } else {
-        lv_obj_add_flag(s_demo_badge, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_demo_badge, true);
     }
 
     #if ENABLE_LOGS

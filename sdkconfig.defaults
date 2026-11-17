@@ -23,7 +23,8 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 # Must match the panel's native RGB565 format (see CONFIG_BSP_LCD_COLOR_FORMAT_RGB565)
 # and what SquareLine Studio's generated ui.c asserts. Mismatched depth corrupts
 # every rendered frame since nothing in the display pipeline converts between them.
-CONFIG_LV_COLOR_DEPTH_16=y
+# (LVGL 9.6: was CONFIG_LV_COLOR_DEPTH_16=y, now deprecated in favour of this.)
+CONFIG_LV_COLOR_FORMAT_RGB565=y
 CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM=y
 # Re-enabled (2026-10-29) after moving to ESP32-P4 v3.x silicon: the v3 build
 # doesn't use the rev<3.0 --enable-non-contiguous-regions linker path at all,
@@ -121,7 +122,9 @@ CONFIG_FATFS_LFN_HEAP=y
 # guard makes lv_conf.h win outright) - left set as a harmless matching
 # fallback in case lv_conf.h is ever bypassed again. See lv_conf.h's
 # LV_MEM_SIZE comment for the full incident history behind this value.
-CONFIG_LV_MEM_SIZE_KILOBYTES=200
+# LVGL 9.6 deprecated LV_MEM_SIZE_KILOBYTES (was 200); LV_MEM_SIZE is the same
+# 200 KB in bytes.
+CONFIG_LV_MEM_SIZE=204800
 
 # Real, not vestigial: lv_draw_ppa_private.h (Espressif's PPA draw unit,
 # enabled 2026-08-17 in lv_conf.h after the perf monitor showed 3 FPS/100%
@@ -146,3 +149,9 @@ CONFIG_BSP_LCD_DPI_BUFFER_NUMS=3
 # returns the error and the caller decides. main.c still restarts if the
 # display itself cannot start.
 # CONFIG_BSP_ERROR_CHECK is not set
+
+# LVGL 9.6 deprecated LV_ASSERT_HANDLER_INCLUDE. sdkconfig still carried the
+# old LVGL default for it ("assert.h"), which made every file that includes
+# LVGL print a deprecation warning (about 900 per build). Empty = not used;
+# the assert handler itself is defined in main/lv_conf.h.
+CONFIG_LV_ASSERT_HANDLER_INCLUDE=""

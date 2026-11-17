@@ -120,6 +120,7 @@ void gauge_timer(lv_timer_t * t) {
     update_rpm(gd.rpm);
 
     update_gps_time_display();
+    update_gps_debug_label();
 }
 
 //------------------------------ boot steps ------------------------------//
@@ -196,6 +197,25 @@ static void start_sd_card_features(void) {
             }
         }
     #endif
+}
+
+// Writes down why the chip last restarted. Called just after the SD log
+// starts, so the answer is in every dashrpm_debug_NNNN.log. This is what tells
+// a power problem from a firmware crash when the dash resets on the road.
+static void log_reset_reason(void) {
+    const char *why;
+    switch (esp_reset_reason()) {
+        case ESP_RST_POWERON:  why = "power was switched on (or lost completely and came back)"; break;
+        case ESP_RST_BROWNOUT: why = "BROWNOUT - the supply voltage dipped too low"; break;
+        case ESP_RST_PANIC:    why = "PANIC - the firmware crashed (look for a new coredump file)"; break;
+        case ESP_RST_INT_WDT:  why = "INTERRUPT WATCHDOG - the firmware locked up"; break;
+        case ESP_RST_TASK_WDT: why = "TASK WATCHDOG - the firmware locked up"; break;
+        case ESP_RST_WDT:      why = "WATCHDOG - the firmware locked up"; break;
+        case ESP_RST_SW:       why = "the firmware restarted itself on purpose"; break;
+        case ESP_RST_EXT:      why = "the reset pin was pulled"; break;
+        default:               why = "other - see the number"; break;
+    }
+    ESP_LOGW(TAG_BOOT, "Reset reason %d: %s", (int)esp_reset_reason(), why);
 }
 
 // Sets up the pin that tells us whether the headlights are on.
@@ -291,6 +311,7 @@ void app_main(void) {
     odometer_init();            // also starts flash storage (NVS), which the UI settings below rely on
 
     start_sd_card_features();
+    log_reset_reason();
     init_headlight_input();
     rpm_init();                 // ignition spark timing (RPM)
     voice_alert_init();         // speaker, for the spoken coolant warning
