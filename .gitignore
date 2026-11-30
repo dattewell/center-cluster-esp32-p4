@@ -1,18 +1,18 @@
+.gitignore
+.claude/
+.vscode/settings.json
 /build/
 /managed_components/
 /DashRPM.kicad_pcb
 /DashRPM.kicad_sch
 DashRPM v2.kicad_dru
-.gitignore
 DashRPM v2.kicad_prl
 DashRPM v2.kicad_pcb
 DashRPM v2.kicad_pro
 DashRPM v2.kicad_sch
-.gitignore
 DashRPM v2.kicad_sym
-.gitignore
 power.kicad_sch
 rpm.kicad_sch
 temperature.kicad_sch
-.gitignore
 LightSense.kicad_sch
+main/ui/.DS_Store

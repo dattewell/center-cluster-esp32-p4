@@ -25,6 +25,17 @@ idf_build_set_property(COMPILE_OPTIONS "-I${CMAKE_SOURCE_DIR}/main" APPEND)
 # (espressif/esp_lv_decoder failed with "driver/ppa.h: No such file").
 # Same remedy as above: make the header visible project-wide instead of
 # editing a managed component.
-idf_build_set_property(COMPILE_OPTIONS "-I$ENV{IDF_PATH}/components/esp_driver_ppa/include" APPEND)
+idf_build_set_property(COMPILE_OPTIONS "-I${IDF_PATH}/components/esp_driver_ppa/include" APPEND)
+# IDF 6.1 moved the PPA HAL types (hal/ppa_types.h, included by driver/ppa.h)
+# into their own esp_hal_ppa component.
+idf_build_set_property(COMPILE_OPTIONS "-I${IDF_PATH}/components/esp_hal_ppa/include" APPEND)
+
+# chmorgan/esp-audio-player's public header includes "driver/i2s_std.h" but the
+# component only REQUIRES the legacy "driver" umbrella, which on IDF 6.x no
+# longer exposes the I2S driver. It only needs the I2S *types* (the actual
+# I2S calls live in main/ and the Waveshare BSP, which REQUIRES esp_driver_i2s),
+# so making the headers visible is enough.
+idf_build_set_property(COMPILE_OPTIONS "-I${IDF_PATH}/components/esp_driver_i2s/include" APPEND)
+idf_build_set_property(COMPILE_OPTIONS "-I${IDF_PATH}/components/esp_hal_i2s/include" APPEND)
 
 project(center-cluster-esp32-p4)

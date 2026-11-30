@@ -15,6 +15,8 @@ endforeach()
 idf_component_register(
     SRCS ${SRCS}
     INCLUDE_DIRS ${INCLUDE_DIRS}
-    REQUIRES driver
+    # IDF 6.x: the "driver" umbrella no longer re-exports the split drivers,
+    # so name the ones bsp_board_extra.h exposes (i2s_std.h, gpio.h).
+    REQUIRES driver esp_driver_i2s esp_driver_gpio
     PRIV_REQUIRES esp_timer fatfs esp_psram esp_mm
 )
