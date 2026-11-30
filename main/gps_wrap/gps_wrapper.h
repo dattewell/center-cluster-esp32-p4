@@ -92,6 +92,11 @@ void gps_ubx_feed_byte(uint8_t b);
 // a full, checksum-valid MON-VER reply is captured.
 void gps_ubx_query_chip_info(uart_port_t uart_num);
 
+// Sets how often the module works out a fix (every fix_interval_ms) and
+// limits its output to the RMC and GGA sentences. RAM only: sent again at
+// every boot. The module's ACK/NAK is logged by gps_ubx_feed_byte().
+void gps_ubx_configure_output(uart_port_t uart_num, uint16_t fix_interval_ms);
+
 /* =======================
    DISTANCE
    ======================= */

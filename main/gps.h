@@ -15,6 +15,13 @@
 #define GPS_BAUD_RATE     38400
 #define GPS_BUF_SIZE      1024
 
+// How often the GPS module works out a new fix (speed, position, time).
+// 200 ms = 5 per second; the module's own default is 1 per second, which made
+// the speedo needle step once a second. u-blox M10 tops out between about 3 and
+// 10 fixes a second depending on which satellite systems are in use, so 5 is a
+// safe middle. "GPS fixes per second" in the log shows what it really delivers.
+#define GPS_FIX_INTERVAL_MS 200
+
 // POSIX TZ rule for NZ local time (NZST/NZDT, DST included) - used both here
 // and once at boot in app_main() to seed the default TZ.
 #define NZ_TZ "NZST-12NZDT-13,M9.5.0,M4.1.0/3"

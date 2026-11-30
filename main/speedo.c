@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdint.h>
 
 static const char *TAG_ODOMETER = "ODOMETER";
 
@@ -49,40 +50,78 @@ void start_speedo_boot_sweep(void) {
     lv_anim_start(&a);
 }
 
+// How quickly the shown speed catches up with a new GPS reading. update_speedo()
+// runs every 10 ms (gauge_timer) and each time moves the shown speed this
+// fraction of the remaining gap: about 63% of the way in 150 ms, and
+// effectively there by the next fix 200 ms later. The needle therefore glides
+// between fixes instead of jumping once per fix.
+#define SPEEDO_SMOOTHING   0.065f
+
+// Sets a label's text only if it has changed (redrawing costs time).
+static void set_label_if_changed(lv_obj_t *label, const char *text) {
+    if (label && strcmp(lv_label_get_text(label), text) != 0) {
+        lv_label_set_text(label, text);
+    }
+}
+
+static int16_t clamp_angle(float angle, int16_t lo, int16_t hi) {
+    if (angle < lo) return lo;
+    if (angle > hi) return hi;
+    return (int16_t)angle;
+}
+
 void update_speedo(float speed_mph, bool has_fix) {
-    static int last_speed = -1;
     static bool last_fix = true;
+    static float shown_mph = 0.0f;          // smoothed speed actually drawn
+    static int16_t last_mph_angle = INT16_MIN;
+    static int16_t last_kmh_angle = INT16_MIN;
 
     if (valid_state_dropped(&last_fix, has_fix)) {
         lv_label_set_text(ui_SpeedoValue, "--");
         lv_label_set_text(ui_SpeedV, "--");
         lv_label_set_text(ui_SpeedV2, "--");
-        // Needles otherwise stay frozen at whatever angle they last showed
-        // (e.g. mid-sweep from demo mode) instead of returning to 0, since
-        // the angle update below is skipped entirely once !has_fix returns.
+        // Park both needles at 0 while there is no fix (otherwise they stay
+        // wherever they were, e.g. mid-sweep from demo mode).
         set_needle_rotation(ui_SpeedoNeedle, SPEEDO_NEEDLE_REST_ANGLE);
         set_needle_rotation(ui_SpeedD, KMH_NEEDLE_ANGLE_MAX);
-        last_speed = -1;   // force a redraw once the fix comes back
+        shown_mph = 0.0f;
+        last_mph_angle = SPEEDO_NEEDLE_REST_ANGLE;
+        last_kmh_angle = KMH_NEEDLE_ANGLE_MAX;
     }
     if (!has_fix) return;
 
-    if (speed_mph < GPS_MIN_VALID_MPH) speed_mph = 0.0f;
-    int speed_int = (int)speed_mph;
+    // Below GPS_MIN_VALID_MPH is GPS noise, not movement.
+    float target_mph = (speed_mph < GPS_MIN_VALID_MPH) ? 0.0f : speed_mph;
+    shown_mph += (target_mph - shown_mph) * SPEEDO_SMOOTHING;
+    if (target_mph == 0.0f && shown_mph < 0.5f) shown_mph = 0.0f;   // settle exactly on 0
 
-    if (speed_int != last_speed) {
-        int16_t mph_angle = (int16_t)(SPEEDO_NEEDLE_REST_ANGLE +
-            speed_mph * (SPEEDO_NEEDLE_ANGLE_80MPH - SPEEDO_NEEDLE_REST_ANGLE) / 80);
-        gauge_channel_t ch = { .value_label = ui_SpeedoValue, .mirror_label = NULL, .needle = ui_SpeedoNeedle, .log_tag = "Mph_Speed", .angle_min = SPEEDO_NEEDLE_REST_ANGLE, .angle_max = SPEEDO_NEEDLE_ANGLE_80MPH, .decimals = 0 };
-        update_gauge_channel(&ch, speed_mph, mph_angle);
-
-        int speed_kmh = (int)(speed_mph * 1.609344f);
-        int16_t kmh_angle = (int16_t)(KMH_NEEDLE_ANGLE_MAX
-            + speed_kmh * (KMH_NEEDLE_ANGLE_MIN - KMH_NEEDLE_ANGLE_MAX) / KMH_GAUGE_MAX_VALUE);
-        gauge_channel_t ch2 = { .value_label = ui_SpeedV, .mirror_label = ui_SpeedV2, .needle = ui_SpeedD, .log_tag = "Kmh_Speed", .angle_min = KMH_NEEDLE_ANGLE_MIN, .angle_max = KMH_NEEDLE_ANGLE_MAX, .decimals = 0 };
-        update_gauge_channel(&ch2, speed_kmh, kmh_angle );
-
-        last_speed = speed_int;
+    // Needles: moved whenever the angle changes by at least 0.1 degree, so
+    // they glide rather than stepping 1 mph at a time.
+    int16_t mph_angle = clamp_angle(SPEEDO_NEEDLE_REST_ANGLE +
+        shown_mph * (SPEEDO_NEEDLE_ANGLE_80MPH - SPEEDO_NEEDLE_REST_ANGLE) / 80.0f,
+        SPEEDO_NEEDLE_REST_ANGLE, SPEEDO_NEEDLE_ANGLE_80MPH);
+    if (mph_angle != last_mph_angle) {
+        set_needle_rotation(ui_SpeedoNeedle, mph_angle);
+        last_mph_angle = mph_angle;
     }
+
+    float shown_kmh = shown_mph * 1.609344f;
+    int16_t kmh_angle = clamp_angle(KMH_NEEDLE_ANGLE_MAX +
+        shown_kmh * (KMH_NEEDLE_ANGLE_MIN - KMH_NEEDLE_ANGLE_MAX) / KMH_GAUGE_MAX_VALUE,
+        KMH_NEEDLE_ANGLE_MIN, KMH_NEEDLE_ANGLE_MAX);
+    if (kmh_angle != last_kmh_angle) {
+        set_needle_rotation(ui_SpeedD, kmh_angle);
+        last_kmh_angle = kmh_angle;
+    }
+
+    // Numbers: whole units, taken from the same smoothed speed so they always
+    // agree with the needles.
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%d", (int)(shown_mph + 0.5f));
+    set_label_if_changed(ui_SpeedoValue, buf);
+    snprintf(buf, sizeof(buf), "%d", (int)(shown_kmh + 0.5f));
+    set_label_if_changed(ui_SpeedV, buf);
+    set_label_if_changed(ui_SpeedV2, buf);
 }
 
 // Updates one odometer digit label, but only if it differs from what's

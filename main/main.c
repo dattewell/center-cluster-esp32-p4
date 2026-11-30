@@ -280,6 +280,7 @@ static void start_background_tasks(void) {
     // GPS: speed, time and odometer distance.
     uart_init(GPS_UART_NUM, GPS_TX_PIN, GPS_RX_PIN, (GPS_BUF_SIZE*2), GPS_BAUD_RATE);
     gps_ubx_query_chip_info(GPS_UART_NUM);
+    gps_ubx_configure_output(GPS_UART_NUM, GPS_FIX_INTERVAL_MS);
     xTaskCreatePinnedToCore(gps_task, "gps_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
 
     // AFR (air/fuel ratio) controller.

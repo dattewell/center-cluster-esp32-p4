@@ -218,6 +218,21 @@ void gps_task(void *arg) {
             gps_ubx_feed_byte(buf[i]);
         }
 
+        // Count how many new speed readings arrive, to check the module is
+        // really delivering GPS_FIX_INTERVAL_MS. Must be checked before
+        // gps_get_speed_mph() below, which clears the "updated" flag.
+        static int speed_updates = 0;
+        static int64_t rate_window_start_ms = 0;
+        if (gps_speed_updated()) speed_updates++;
+        int64_t now_ms = esp_timer_get_time() / 1000;
+        if (now_ms - rate_window_start_ms >= 10000) {
+            if (rate_window_start_ms != 0) {
+                ESP_LOGI(TAG_GPS, "GPS fixes per second: %.1f", speed_updates / 10.0f);
+            }
+            speed_updates = 0;
+            rate_window_start_ms = now_ms;
+        }
+
         bool has_fix = gps_has_fix();
         int  sats_used = gps_sats_used();
         float hdop     = gps_hdop();

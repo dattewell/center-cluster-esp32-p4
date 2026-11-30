@@ -276,6 +276,18 @@ void gps_ubx_feed_byte(uint8_t b) {
                 if (calc_a == ubx_ck_a && calc_b == ubx_ck_b) {
                     if (ubx_class == 0x0A && ubx_id == 0x04) {
                         ubx_log_mon_ver(ubx_payload, ubx_len);
+                    } else if (ubx_class == 0x05 && ubx_len >= 2) {
+                        // UBX-ACK-ACK (id 1) / UBX-ACK-NAK (id 0): the module's
+                        // answer to a configuration message, e.g. the one sent
+                        // by gps_ubx_configure_output(). Payload = class and id
+                        // of the message being answered.
+                        if (ubx_id == 0x01) {
+                            ESP_LOGI(TAG_GPS, "GPS accepted config message 0x%02X/0x%02X",
+                                     ubx_payload[0], ubx_payload[1]);
+                        } else {
+                            ESP_LOGW(TAG_GPS, "GPS REJECTED config message 0x%02X/0x%02X",
+                                     ubx_payload[0], ubx_payload[1]);
+                        }
                     }
                 } else {
                     ESP_LOGW(TAG_GPS, "UBX checksum mismatch, class=0x%02X id=0x%02X", ubx_class, ubx_id);
@@ -293,6 +305,51 @@ void gps_ubx_query_chip_info(uart_port_t uart_num) {
     // not something computed at runtime, since the payload never changes.
     static const uint8_t ubx_mon_ver_poll[] = {0xB5, 0x62, 0x0A, 0x04, 0x00, 0x00, 0x0E, 0x34};
     uart_write_bytes(uart_num, ubx_mon_ver_poll, sizeof(ubx_mon_ver_poll));
+}
+
+void gps_ubx_configure_output(uart_port_t uart_num, uint16_t fix_interval_ms) {
+    // One UBX-CFG-VALSET message (class 0x06, id 0x8A) that sets:
+    //   - how often the module works out a fix (CFG-RATE-MEAS, in ms)
+    //   - which NMEA sentences it sends on its UART: only RMC (speed, time,
+    //     position) and GGA (satellites, HDOP) are read by TinyGPS++, so GSV,
+    //     GSA, GLL and VTG are switched off. GSV alone is several hundred
+    //     bytes per fix; at 5 fixes a second it would not fit in 38400 baud.
+    // Written to the module's RAM layer only, so nothing is stored in the
+    // module: it goes back to its own defaults if power is lost, and this is
+    // sent again at every boot.
+    struct key_value { uint32_t key; uint8_t size; uint16_t value; };
+    const key_value items[] = {
+        { 0x30210001, 2, fix_interval_ms },  // CFG-RATE-MEAS
+        { 0x209100ac, 1, 1 },                // CFG-MSGOUT-NMEA_ID_RMC_UART1
+        { 0x209100bb, 1, 1 },                // CFG-MSGOUT-NMEA_ID_GGA_UART1
+        { 0x209100c5, 1, 0 },                // CFG-MSGOUT-NMEA_ID_GSV_UART1
+        { 0x209100c0, 1, 0 },                // CFG-MSGOUT-NMEA_ID_GSA_UART1
+        { 0x209100ca, 1, 0 },                // CFG-MSGOUT-NMEA_ID_GLL_UART1
+        { 0x209100b1, 1, 0 },                // CFG-MSGOUT-NMEA_ID_VTG_UART1
+    };
+
+    uint8_t msg[64];
+    size_t n = 6;                 // sync, class, id and length are filled in below
+    msg[n++] = 0x00;              // message version
+    msg[n++] = 0x01;              // layer: RAM only
+    msg[n++] = 0x00;              // reserved
+    msg[n++] = 0x00;
+    for (const key_value &kv : items) {
+        for (int i = 0; i < 4; i++) msg[n++] = (uint8_t)(kv.key >> (8 * i));
+        for (int i = 0; i < kv.size; i++) msg[n++] = (uint8_t)(kv.value >> (8 * i));
+    }
+    uint16_t payload_len = (uint16_t)(n - 6);
+    msg[0] = 0xB5; msg[1] = 0x62; msg[2] = 0x06; msg[3] = 0x8A;
+    msg[4] = (uint8_t)(payload_len & 0xFF);
+    msg[5] = (uint8_t)(payload_len >> 8);
+
+    uint8_t ck_a = 0, ck_b = 0;   // checksum covers class, id, length and payload
+    for (size_t i = 2; i < n; i++) { ck_a += msg[i]; ck_b += ck_a; }
+    msg[n++] = ck_a;
+    msg[n++] = ck_b;
+
+    uart_write_bytes(uart_num, msg, n);
+    ESP_LOGI(TAG_GPS, "Asked GPS for a fix every %u ms, RMC+GGA sentences only", (unsigned)fix_interval_ms);
 }
 
 /* =======================
