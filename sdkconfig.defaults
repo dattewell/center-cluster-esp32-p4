@@ -155,3 +155,15 @@ CONFIG_BSP_LCD_DPI_BUFFER_NUMS=3
 # LVGL print a deprecation warning (about 900 per build). Empty = not used;
 # the assert handler itself is defined in main/lv_conf.h.
 CONFIG_LV_ASSERT_HANDLER_INCLUDE=""
+# Wi-Fi file server (wifi_files.c): the dash runs its own access point.
+# Internal RAM is tight (DIRAM ~84% used), so lwIP/Wi-Fi buffers go to PSRAM.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# The Wi-Fi chip is an ESP32-C6 on SDIO. These are esp_wifi_remote's defaults
+# for a P4, but are pinned here because a build without ESP_IDF_VERSION set in
+# the environment skips that Kconfig and falls back to SPI / "invalid".
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+# Lets LVGL's 200 KB object pool live in PSRAM (lv_conf.h,
+# LV_ATTRIBUTE_LARGE_RAM_ARRAY) so internal RAM is left for Wi-Fi DMA buffers.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y

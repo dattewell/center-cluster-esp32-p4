@@ -6,6 +6,7 @@
 #include "../ui.h"
 
 lv_obj_t * ui_MainSpeedo = NULL;
+lv_obj_t * ui_Image3 = NULL;
 lv_obj_t * ui_Odometer1 = NULL;
 lv_obj_t * ui_Odometer2 = NULL;
 lv_obj_t * ui_Odometer3 = NULL;
@@ -41,8 +42,14 @@ void ui_MainSpeedo_screen_init(void)
     lv_obj_set_scroll_momentum(ui_MainSpeedo, false);
     lv_obj_set_style_bg_color(ui_MainSpeedo, lv_color_hex(0x000000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_MainSpeedo, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_image_src(ui_MainSpeedo, &ui_img_gauge_background_png,
-                                  (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_Image3 = lv_image_create(ui_MainSpeedo);
+    lv_image_set_src(ui_Image3, &ui_img_gauge_background_png);
+    lv_obj_set_width(ui_Image3, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_Image3, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_align(ui_Image3, LV_ALIGN_CENTER);
+    lv_obj_set_clickable(ui_Image3, true);
+    lv_obj_set_scrollable(ui_Image3, false);
 
     ui_Odometer1 = lv_label_create(ui_MainSpeedo);
     lv_obj_set_width(ui_Odometer1, LV_SIZE_CONTENT);   /// 60
@@ -151,6 +158,7 @@ void ui_MainSpeedo_screen_init(void)
     lv_obj_set_y(ui_Odometer6, 138);
     lv_obj_set_align(ui_Odometer6, LV_ALIGN_CENTER);
     lv_label_set_text(ui_Odometer6, "-");
+    lv_obj_set_clickable(ui_Odometer6, true);
     lv_obj_set_press_lock(ui_Odometer6, false);
     lv_obj_set_click_focusable(ui_Odometer6, false);
     lv_obj_set_gesture_bubble(ui_Odometer6, false);
@@ -234,6 +242,7 @@ void ui_MainSpeedo_screen_destroy(void)
 
     // NULL screen variables
     ui_MainSpeedo = NULL;
+    ui_Image3 = NULL;
     ui_Odometer1 = NULL;
     ui_Odometer2 = NULL;
     ui_Odometer3 = NULL;

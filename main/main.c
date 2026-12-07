@@ -26,6 +26,11 @@
 #include "brightness.h"
 #include "demo.h"
 #include "ui_state.h"
+#include "ui_offset.h"
+#include "wifi_files.h"
+#include "debug_level.h"
+#include "timezone.h"
+#include "odo_set.h"
 #include "cpu_stats.h"
 #include "debug_log.h"
 #include "odometer/odometer.h"
@@ -250,11 +255,16 @@ static void build_ui(void) {
     ESP_ERROR_CHECK(bsp_display_lock((uint32_t)-1));
 
     ui_init();
+    ui_offset_init();   // shift every screen to line up with the bezel (ui_offset.h)
     demo_badge_init();
     cpu_stats_init();
     ui_state_init();
     brightness_prefs_load();
     brightness_ui_init();
+    debug_level_init();     // Settings > Debug Level (needs ui_state + cpu_stats)
+    wifi_files_ui_init();   // Settings > Wi-Fi switch
+    timezone_init();        // Settings > Time Zone (needs ui_state)
+    odo_set_init();         // Settings > OdoButton + Set Odo screen
     ui_state_wire_screen_events();
     demo_ui_wire_events();
 

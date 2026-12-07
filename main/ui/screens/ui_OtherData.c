@@ -38,10 +38,8 @@ void ui_OtherData_screen_init(void)
     ui_OtherData = lv_obj_create(NULL);
     lv_obj_set_press_lock(ui_OtherData, false);
     lv_obj_set_scrollable(ui_OtherData, false);
-    lv_obj_set_style_bg_color(ui_OtherData, lv_color_hex(0x000000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_OtherData, lv_color_hex(0x121212), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_OtherData, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_image_src(ui_OtherData, &ui_img_tach_background_800_png,
-                                  (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_Image1 = lv_image_create(ui_OtherData);
     lv_image_set_src(ui_Image1, &ui_img_gaugeoutline_png);

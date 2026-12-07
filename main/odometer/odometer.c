@@ -22,6 +22,7 @@
 #include "freertos/semphr.h"
 #include <stddef.h>
 #include <string.h>
+#include "debug_level.h"
 
 #define ODO_NAMESPACE   "odometer"
 #define ODO_KEY_A       "odo_a"
@@ -33,6 +34,10 @@
 #define SAVE_INTERVAL_M 100
 
 #define METERS_PER_MILE 1609.344
+
+// Like the original mechanical odometer, the total rolls over to 0 at
+// 1,000,000 miles (the speedo shows 6 digits).
+#define ODO_ROLLOVER_M  1609344000ULL   // 1,000,000 miles in metres
 
 // Starting value used ONLY when flash holds no valid odometer record (a brand
 // new or erased module). Once a record has been saved, changing this number
@@ -171,6 +176,8 @@ void odometer_init(void)
     }
 }
 
+static void save_record(void);
+
 /* ===============================
    ADD DISTANCE
    =============================== */
@@ -179,7 +186,24 @@ void odometer_add_meters(uint32_t meters)
 {
     lock();
     total_meters += meters;
+    if (total_meters >= ODO_ROLLOVER_M) total_meters -= ODO_ROLLOVER_M;
     unlock();
+}
+
+/* ===============================
+   SET (Settings > Set Odo screen)
+   =============================== */
+
+void odometer_set_meters(uint64_t meters)
+{
+    lock();
+    uint64_t was = total_meters;
+    total_meters = meters % ODO_ROLLOVER_M;
+    save_record();
+    unlock();
+    // W so it's in the log at every Debug Level.
+    ESP_LOGW(TAG, "Odometer set by hand: %llu m (was %llu m)",
+             (unsigned long long)meters, (unsigned long long)was);
 }
 
 /* ===============================
@@ -212,7 +236,7 @@ static void save_record(void)
     next_save_goes_to_slot_a = !next_save_goes_to_slot_a;
     last_saved_meters = total_meters;
 
-    ESP_LOGI(TAG, "Saved %llu meters (v%u) to %s",
+    LOG_NOISY(TAG, "Saved %llu meters (v%u) to %s",
              total_meters, rec.version, key);
 }
 

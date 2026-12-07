@@ -35,6 +35,7 @@ void ui_init(void)
     ui_OtherData_screen_init();
     ui_RPMAFR_screen_init();
     ui_Settings_screen_init();
+    ui_SetOdo_screen_init();
     ui____initial_actions0 = lv_obj_create(NULL);
     lv_screen_load(ui_BootScreen);
 }
@@ -46,4 +47,5 @@ void ui_destroy(void)
     ui_OtherData_screen_destroy();
     ui_RPMAFR_screen_destroy();
     ui_Settings_screen_destroy();
+    ui_SetOdo_screen_destroy();
 }

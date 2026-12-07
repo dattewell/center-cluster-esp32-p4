@@ -3,6 +3,7 @@
 #include "esp_log.h"
 #include <string.h>
 #include <stdio.h>
+#include "debug_level.h"
 
 void set_needle_rotation(lv_obj_t *needle, int16_t angle) {
     if (lv_obj_check_type(needle, &lv_image_class)) {
@@ -26,7 +27,7 @@ void update_gauge_channel(const gauge_channel_t *ch, float new_value, int16_t an
     if (angle > ch->angle_max) angle = ch->angle_max;
     if (angle < ch->angle_min) angle = ch->angle_min;
     #if ENABLE_LOGS
-        ESP_LOGI(ch->log_tag, "value=%.1f angle=%d", new_value, angle);
+        LOG_NOISY(ch->log_tag, "value=%.1f angle=%d", new_value, angle);
     #endif
 
     set_needle_rotation(ch->needle, angle);

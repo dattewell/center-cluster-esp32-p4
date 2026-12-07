@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <ctype.h>
+#include "debug_level.h"
 
 static const char *TAG_AFR = "AFR_SENSOR";
 
@@ -474,7 +475,7 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
                                      reading.temp_valid, reading.temp_c);
         }
         #if ENABLE_LOGS
-            ESP_LOGI(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
+            LOG_NOISY(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
         #endif
     } else {
         #if ENABLE_LOGS

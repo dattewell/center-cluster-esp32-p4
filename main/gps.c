@@ -11,41 +11,78 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <time.h>
+#include <sys/time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include "debug_level.h"
 
 static const char *TAG_GPS = "GPS_SENSOR";
 
-// Converts a GPS UTC date/time into NZ local time (NZST/NZDT), DST included,
-// using the C library's POSIX TZ rule instead of hand-rolled calendar math.
-//
-// newlib here doesn't expose timegm(), so instead of a direct UTC->epoch
-// conversion, mktime() is used with TZ briefly forced to UTC0 (mktime()
-// interprets its input using whatever the current TZ is), then TZ is
-// restored to NZ time for the localtime_r() conversion. This isn't
-// reentrant-safe against another task reading local time mid-call, but
-// this is the only place in the app that touches TZ.
-static bool gps_get_nz_local_time(struct tm *out_nz_tm) {
+// Seconds since 1970-01-01 00:00 UTC for a UTC date/time. newlib here has no
+// timegm(), and mktime() would need TZ switched to UTC and back - which raced
+// with every other task reading local time (log timestamps, the clock). This
+// is the standard days-from-civil calculation instead, so TZ is never touched.
+static time_t utc_to_epoch(int year, int month, int day, int hour, int min, int sec) {
+    year -= month <= 2;
+    int era = year / 400;
+    int yoe = year - era * 400;                                        // 0..399
+    int doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;  // 0..365
+    int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;                   // 0..146096
+    int64_t days = (int64_t)era * 146097 + doe - 719468;
+    return (time_t)(days * 86400 + hour * 3600 + min * 60 + sec);
+}
+
+// The GPS's current UTC time as an epoch, if it has reported a believable
+// date and time. Before the receiver has decoded a satellite it sends RMC with
+// the date fields empty; the GPS library reads those as zeros, which used to
+// come out as "1999-11-30 13:00" (on the clock and in the log, 2026-12-07).
+// So a date is only believed if it's 2024 or later with a real month and day.
+static bool gps_get_utc_epoch(time_t *out) {
     if (!gps_date_valid() || !gps_time_valid()) return false;
+    int year = gps_get_year(), month = gps_get_month(), day = gps_get_day();
+    if (year < 2024 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+    *out = utc_to_epoch(year, month, day,
+                        gps_get_hour(), gps_get_minute(), gps_get_second());
+    return true;
+}
 
-    struct tm utc_tm = {
-        .tm_year = gps_get_year() - 1900,
-        .tm_mon  = gps_get_month() - 1,
-        .tm_mday = gps_get_day(),
-        .tm_hour = gps_get_hour(),
-        .tm_min  = gps_get_minute(),
-        .tm_sec  = gps_get_second(),
-    };
-
-    setenv("TZ", "UTC0", 1);
-    tzset();
-    time_t epoch = mktime(&utc_tm);
-    setenv("TZ", NZ_TZ, 1);
-    tzset();
-
+// Converts the GPS's UTC date/time into NZ local time (NZST/NZDT), DST
+// included, using the NZ_TZ rule app_main() set at boot.
+static bool gps_get_nz_local_time(struct tm *out_nz_tm) {
+    time_t epoch;
+    if (!gps_get_utc_epoch(&epoch)) return false;
     localtime_r(&epoch, out_nz_tm);
     return true;
+}
+
+// Sets the system clock from GPS. A u-blox knows the time as soon as it has
+// decoded one satellite - usually well before it has a position fix, and
+// indoors it may never get a fix at all - so the clock is set the first time
+// a believable date and time arrive (see gps_get_utc_epoch()). It's set once
+// more when the first real fix comes in, in case that early time was slightly
+// off. From then on the SD debug log stamps every line with the time
+// (debug_log.c), and files written to the card get real dates.
+static void set_clock_from_gps_once(void) {
+    static bool clock_set = false;
+    static bool set_with_fix = false;
+    bool has_fix = gps_has_fix();
+    if (set_with_fix || (clock_set && !has_fix)) return;
+
+    time_t epoch;
+    if (!gps_get_utc_epoch(&epoch)) return;
+    struct timeval tv = { .tv_sec = epoch, .tv_usec = 0 };
+    settimeofday(&tv, NULL);
+    clock_set = true;
+    set_with_fix = has_fix;
+
+    struct tm nz;
+    localtime_r(&epoch, &nz);
+    // W so it's in the log at every Debug Level: it dates the whole file.
+    ESP_LOGW(TAG_GPS, "Clock set from GPS (%s): %04d-%02d-%02d %02d:%02d:%02d local, uptime=%lldms",
+             has_fix ? "fix" : "satellite time, no fix yet",
+             nz.tm_year + 1900, nz.tm_mon + 1, nz.tm_mday, nz.tm_hour, nz.tm_min, nz.tm_sec,
+             (long long)(esp_timer_get_time() / 1000));
 }
 
 void update_gps_time_display(void) {
@@ -58,9 +95,8 @@ void update_gps_time_display(void) {
     static int last_min = -1;
     static int64_t last_check_ms = 0;
 
-    // gps_get_nz_local_time() does two setenv()+tzset() calls, which are
-    // genuinely expensive - GPS time only advances ~1x/sec, so there's no
-    // point paying that cost on every 10ms gauge_timer tick.
+    // GPS time only advances ~1x/sec, so there's no point converting it
+    // on every 10ms gauge_timer tick.
     int64_t now_ms = esp_timer_get_time() / 1000;
     if (now_ms - last_check_ms < 500) return;
     last_check_ms = now_ms;
@@ -76,13 +112,14 @@ void update_gps_time_display(void) {
         last_min = -1;   // force a redraw once time comes back
     }
     if (!valid) return;
+    set_clock_from_gps_once();
 
     // One-time real-world anchor for uptime-stamped logs (including the SD
     // debug log, which debug_log_tee_vprintf() mirrors this into automatically
     // - no SD-specific code needed here). Logged once per validity streak, not
     // every tick, same as the display update below.
     if (!was_valid_before) {
-        ESP_LOGI(TAG_GPS, "GPS time acquired: %04d-%02d-%02d %02d:%02d:%02d NZT, uptime=%lldms",
+        ESP_LOGI(TAG_GPS, "GPS time acquired: %04d-%02d-%02d %02d:%02d:%02d local, uptime=%lldms",
                  nz_tm.tm_year + 1900, nz_tm.tm_mon + 1, nz_tm.tm_mday,
                  nz_tm.tm_hour, nz_tm.tm_min, nz_tm.tm_sec, (long long)now_ms);
     }
@@ -180,12 +217,10 @@ static void add_distance_to_odometer(float speed_mph, int sats_used, float hdop)
 
 #if ENABLE_LOGS
 // Writes one GPS status line to the log. Runs on gps_task, so it must not
-// touch LVGL (see update_gps_debug_label) and must not work out NZ local time:
-// that briefly changes the time zone setting, which would upset the clock
-// being drawn by the LVGL task at the same moment. The time logged here is
-// therefore straight from the satellites, in UTC.
+// touch LVGL (see update_gps_debug_label). The time logged here is straight
+// from the satellites, in UTC.
 static void log_gps_status(bool has_fix, float speed_mph, int sats_used, float hdop) {
-    ESP_LOGI(TAG_GPS,
+    LOG_NOISY(TAG_GPS,
             "GPS Fix: %s | Speed: %.0f MPH | Sats Used: %d | HDOP: %.1f | UTC Time: %02d:%02d:%02d",
             has_fix ? "YES" : "NO",
             speed_mph,
@@ -207,7 +242,7 @@ void gps_task(void *arg) {
         int len = uart_read_bytes(GPS_UART_NUM, buf, sizeof(buf), portMAX_DELAY);
         #if ENABLE_LOGS
             if (len > 0) {
-                ESP_LOGI(TAG_GPS, "UART RX %d bytes: %.*s", len, len, (char *)buf);
+                LOG_NOISY(TAG_GPS, "UART RX %d bytes: %.*s", len, len, (char *)buf);
             } else if (len < 0) {
                 ESP_LOGW(TAG_GPS, "uart_read_bytes error: %d", len);
             }
@@ -227,7 +262,7 @@ void gps_task(void *arg) {
         int64_t now_ms = esp_timer_get_time() / 1000;
         if (now_ms - rate_window_start_ms >= 10000) {
             if (rate_window_start_ms != 0) {
-                ESP_LOGI(TAG_GPS, "GPS fixes per second: %.1f", speed_updates / 10.0f);
+                LOG_NOISY(TAG_GPS, "GPS fixes per second: %.1f", speed_updates / 10.0f);
             }
             speed_updates = 0;
             rate_window_start_ms = now_ms;

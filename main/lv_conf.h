@@ -379,7 +379,13 @@
 #define LV_ATTRIBUTE_MEM_ALIGN_SIZE 1
 #define LV_ATTRIBUTE_MEM_ALIGN
 #define LV_ATTRIBUTE_LARGE_CONST
-#define LV_ATTRIBUTE_LARGE_RAM_ARRAY
+/* LVGL's LV_MEM_SIZE (200 KB) object pool goes in PSRAM, not internal RAM.
+ * In internal RAM it took over half of DIRAM, and once esp_hosted (Wi-Fi,
+ * which must use internal DMA memory) was added, boot aborted with
+ * "Could not reserve internal/DMA pool" (2026-12-05). Needs
+ * CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y (sdkconfig.defaults). */
+#include "esp_attr.h"
+#define LV_ATTRIBUTE_LARGE_RAM_ARRAY EXT_RAM_BSS_ATTR
 
 /* CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM (sdkconfig.defaults) makes esp.cmake
  * inject -DLV_ATTRIBUTE_FAST_MEM=IRAM_ATTR as a compiler flag - which lands
@@ -420,10 +426,10 @@
 #define LV_FONT_MONTSERRAT_12 0
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_16 0
-#define LV_FONT_MONTSERRAT_18 0
+#define LV_FONT_MONTSERRAT_18 1   // Settings > Time Zone list (SquareLine)
 #define LV_FONT_MONTSERRAT_20 1
 #define LV_FONT_MONTSERRAT_22 0
-#define LV_FONT_MONTSERRAT_24 0
+#define LV_FONT_MONTSERRAT_24 1   // used by SetOdo (SquareLine)
 #define LV_FONT_MONTSERRAT_26 0
 #define LV_FONT_MONTSERRAT_28 0
 #define LV_FONT_MONTSERRAT_30 0

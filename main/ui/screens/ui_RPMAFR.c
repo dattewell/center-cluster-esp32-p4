@@ -6,12 +6,14 @@
 #include "../ui.h"
 
 lv_obj_t * ui_RPMAFR = NULL;
+lv_obj_t * ui_Backround = NULL;
+lv_obj_t * ui_RpmD = NULL;
+lv_obj_t * ui_Backround1 = NULL;
 lv_obj_t * ui_AfrV2 = NULL;
 lv_obj_t * ui_SpeedV2 = NULL;
 lv_obj_t * ui_RpmV = NULL;
 lv_obj_t * ui_TimeV2 = NULL;
 lv_obj_t * ui_AFRStatus = NULL;
-lv_obj_t * ui_RpmD = NULL;
 lv_obj_t * ui_SpeedType = NULL;
 lv_obj_t * ui_AFRLabel = NULL;
 lv_obj_t * ui_AFRDoT = NULL;
@@ -47,8 +49,37 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_scrollable(ui_RPMAFR, false);
     lv_obj_set_style_bg_color(ui_RPMAFR, lv_color_hex(0x000000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_RPMAFR, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_image_src(ui_RPMAFR, &ui_img_tach_combined_png,
-                                  (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_Backround = lv_image_create(ui_RPMAFR);
+    lv_image_set_src(ui_Backround, &ui_img_tach_background_800_png);
+    lv_obj_set_width(ui_Backround, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_Backround, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_align(ui_Backround, LV_ALIGN_CENTER);
+    lv_obj_set_clickable(ui_Backround, true);
+    lv_obj_set_scrollable(ui_Backround, false);
+
+    ui_RpmD = lv_obj_create(ui_RPMAFR);
+    lv_obj_set_width(ui_RpmD, 20);
+    lv_obj_set_height(ui_RpmD, 180);
+    lv_obj_set_x(ui_RpmD, 0);
+    lv_obj_set_y(ui_RpmD, -210);
+    lv_obj_set_align(ui_RpmD, LV_ALIGN_CENTER);
+    lv_obj_set_scrollable(ui_RpmD, false);
+    lv_obj_set_style_bg_color(ui_RpmD, lv_color_hex(0xFB0000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_RpmD, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_RpmD, lv_color_hex(0xFB0000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(ui_RpmD, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_transform_rotation(ui_RpmD, -1300, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_transform_pivot_x(ui_RpmD, 7, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_transform_pivot_y(ui_RpmD, 300, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_Backround1 = lv_image_create(ui_RPMAFR);
+    lv_image_set_src(ui_Backround1, &ui_img_tach_scale_800_png);
+    lv_obj_set_width(ui_Backround1, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_Backround1, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_align(ui_Backround1, LV_ALIGN_CENTER);
+    lv_obj_set_clickable(ui_Backround1, true);
+    lv_obj_set_scrollable(ui_Backround1, false);
 
     ui_AfrV2 = lv_label_create(ui_RPMAFR);
     lv_obj_set_width(ui_AfrV2, 120);
@@ -135,19 +166,6 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_style_text_align(ui_AFRStatus, LV_TEXT_ALIGN_LEFT, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_AFRStatus, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    ui_RpmD = lv_obj_create(ui_RPMAFR);
-    lv_obj_set_width(ui_RpmD, 14);
-    lv_obj_set_height(ui_RpmD, 80);
-    lv_obj_set_x(ui_RpmD, 0);
-    lv_obj_set_y(ui_RpmD, -260);
-    lv_obj_set_align(ui_RpmD, LV_ALIGN_CENTER);
-    lv_obj_set_scrollable(ui_RpmD, false);
-    lv_obj_set_style_bg_color(ui_RpmD, lv_color_hex(0xFB0000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(ui_RpmD, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_transform_rotation(ui_RpmD, -1300, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_transform_pivot_x(ui_RpmD, 7, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_transform_pivot_y(ui_RpmD, 300, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-
     ui_SpeedType = lv_label_create(ui_RPMAFR);
     lv_obj_set_width(ui_SpeedType, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_SpeedType, LV_SIZE_CONTENT);    /// 1
@@ -194,12 +212,14 @@ void ui_RPMAFR_screen_destroy(void)
 
     // NULL screen variables
     ui_RPMAFR = NULL;
+    ui_Backround = NULL;
+    ui_RpmD = NULL;
+    ui_Backround1 = NULL;
     ui_AfrV2 = NULL;
     ui_SpeedV2 = NULL;
     ui_RpmV = NULL;
     ui_TimeV2 = NULL;
     ui_AFRStatus = NULL;
-    ui_RpmD = NULL;
     ui_SpeedType = NULL;
     ui_AFRLabel = NULL;
     ui_AFRDoT = NULL;

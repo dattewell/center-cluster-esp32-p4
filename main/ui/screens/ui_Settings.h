@@ -24,6 +24,17 @@ extern lv_obj_t * ui_Nightime;
 extern lv_obj_t * ui_DaytimeValue;
 extern lv_obj_t * ui_NightimeLabel1;
 extern lv_obj_t * ui_NightimeValue;
+extern lv_obj_t * ui_WifiLabel;
+extern void ui_event_WifiSwitch(lv_event_t * e);
+extern lv_obj_t * ui_WifiSwitch;
+extern lv_obj_t * ui_WifiStatus;
+extern lv_obj_t * ui_DebugLabel;
+extern lv_obj_t * ui_DebugLevel;
+extern lv_obj_t * ui_TZlabel;
+extern lv_obj_t * ui_TimeZone;
+extern lv_obj_t * ui_OdoButton;
+extern lv_obj_t * ui_OdoLabel;
+extern lv_obj_t * ui_Arc1;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

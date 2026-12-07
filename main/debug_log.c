@@ -1,3 +1,5 @@
+#include <string.h>
+#include <time.h>
 #include "debug_log.h"
 #include "build_config.h"
 #include "nvs_flash.h"
@@ -159,6 +161,27 @@ static int debug_log_tee_vprintf(const char *fmt, va_list args) {
     return ret;
 }
 
+// Clock times before this mean the clock hasn't been set from GPS yet
+// (gps.c set_clock_from_gps_once()) - it starts at 1970 on every power-up.
+#define CLOCK_SET_AFTER  1704067200   // 2024-01-01
+
+// Writes one log line, starting it with the NZ time ("14:32:07 ") once GPS has
+// set the clock. Before that, lines only have the usual time since boot, so a
+// guessed time can never be mistaken for a real one. A log call doesn't always
+// end in a newline, so only text that starts a new line gets the time.
+static void write_line_with_time(const char *line) {
+    static bool at_line_start = true;
+    time_t now = time(NULL);
+    if (at_line_start && now > CLOCK_SET_AFTER) {
+        struct tm t;
+        localtime_r(&now, &t);
+        fprintf(s_debug_log_file, "%02d:%02d:%02d ", t.tm_hour, t.tm_min, t.tm_sec);
+    }
+    fputs(line, s_debug_log_file);
+    size_t len = strlen(line);
+    at_line_start = (len > 0 && line[len - 1] == '\n');
+}
+
 // Owns all SD file I/O for the debug log - the only place that ever calls
 // vfprintf()/fflush()/fsync() on s_debug_log_file, entirely off whatever
 // task actually logged (see debug_log_tee_vprintf()). Low priority: this is
@@ -173,7 +196,7 @@ static void debug_log_writer_task(void *arg) {
         // wait times out (fall through to the periodic flush/sync check
         // below regardless, so a quiet period still gets synced promptly).
         if (xQueueReceive(s_debug_log_queue, line, pdMS_TO_TICKS(1000)) == pdTRUE) {
-            fputs(line, s_debug_log_file);
+            write_line_with_time(line);
         }
 
         // fflush() alone isn't enough: it only pushes C stdio's buffer down

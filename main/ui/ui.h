@@ -21,6 +21,7 @@ extern "C" {
 #include "screens/ui_OtherData.h"
 #include "screens/ui_RPMAFR.h"
 #include "screens/ui_Settings.h"
+#include "screens/ui_SetOdo.h"
 
 ///////////////////// VARIABLES ////////////////////
 
@@ -31,10 +32,10 @@ extern lv_obj_t * ui____initial_actions0;
 LV_IMAGE_DECLARE(ui_img_bootscreen_png);    // assets/bootscreen.png
 LV_IMAGE_DECLARE(ui_img_gauge_background_png);    // assets/gauge_background.png
 LV_IMAGE_DECLARE(ui_img_gauge_needle_png);    // assets/gauge_needle.png
-LV_IMAGE_DECLARE(ui_img_tach_background_800_png);    // assets/tach_background_800.png
 LV_IMAGE_DECLARE(ui_img_gaugeoutline_png);    // assets/gaugeOutline.png
 LV_IMAGE_DECLARE(ui_img_needle_no_shadow65_png);    // assets/needle_no_shadow65.png
-LV_IMAGE_DECLARE(ui_img_tach_combined_png);    // assets/tach_combined.png
+LV_IMAGE_DECLARE(ui_img_tach_background_800_png);    // assets/tach_background_800.png
+LV_IMAGE_DECLARE(ui_img_tach_scale_800_png);    // assets/tach_scale_800.png
 
 // FONTS
 LV_FONT_DECLARE(ui_font_DIN_1451_Mittelschrift_);

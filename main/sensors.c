@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <math.h>
+#include "debug_level.h"
 
 static const char *TAG_TEMP = "TEMP_SENSOR";
 static const char *TAG_ADC = "ADC";
@@ -289,7 +290,7 @@ static int rpm_read(void) {
     // firmware one. "blanked" counts edges ignored as coil ringing.
     static int64_t last_diag_ms = 0;
     if (rpm_diag_log_due(&last_diag_ms)) {
-        ESP_LOGI("RPM_RAW", "sparks=%lu blanked=%lu gaps_held=%d",
+        LOG_NOISY("RPM_RAW", "sparks=%lu blanked=%lu gaps_held=%d",
                  (unsigned long)sparks_accepted, (unsigned long)edges_blanked, gap_count);
     }
 
@@ -353,7 +354,7 @@ static void sample_coolant_temp(void) {
         int water_temp_c_int = (int)water_filtered;
         if (water_temp_c_int != last_logged_water_temp_c) {
             last_logged_water_temp_c = water_temp_c_int;
-            ESP_LOGI(TAG_TEMP, "Water: %.1fC", water_filtered);
+            LOG_NOISY(TAG_TEMP, "Water: %.1fC", water_filtered);
             //ESP_LOGI(TAG_TEMP, "mv_water=%d R_water=%.1f", mv_water, R_water);
         }
     #endif
@@ -371,7 +372,7 @@ static void sample_rpm(void) {
     // if you're seeing real 0 on the dash and not a demo sweep).
     static int64_t last_diag_ms = 0;
     if (rpm_diag_log_due(&last_diag_ms)) {
-        ESP_LOGI("RPM_RAW", "computed_rpm=%d g_demo_mode=%d", rpm, (int)g_demo_mode);
+        LOG_NOISY("RPM_RAW", "computed_rpm=%d g_demo_mode=%d", rpm, (int)g_demo_mode);
     }
     if (!g_demo_mode) {
         // Rounded to the nearest RPM_DISPLAY_STEP for the screen.
@@ -386,7 +387,7 @@ static void sample_rpm(void) {
         static int64_t last_rpm_log_ms = 0;
         if (rpm != last_logged_rpm && rpm_diag_log_due(&last_rpm_log_ms)) {
             last_logged_rpm = rpm;
-            ESP_LOGI(TAG_RPM, "rpm=%d", rpm);
+            LOG_NOISY(TAG_RPM, "rpm=%d", rpm);
         }
     #endif
 }
@@ -447,7 +448,7 @@ void update_rpm(int rpm) {
     // it again since the last fix).
     static int64_t last_diag_ms = 0;
     if (rpm_diag_log_due(&last_diag_ms)) {
-        ESP_LOGI("RPM_RAW", "update_rpm received=%d angle=%d is_image=%d",
+        LOG_NOISY("RPM_RAW", "update_rpm received=%d angle=%d is_image=%d",
                  rpm, rpm_angle, (int)lv_obj_check_type(ui_RpmD, &lv_image_class));
     }
     gauge_channel_t ch = { .value_label = ui_RpmV, .mirror_label = NULL, .needle = ui_RpmD, .log_tag = "RPM", .angle_min = RPM_NEEDLE_ANGLE_0RPM, .angle_max = RPM_NEEDLE_ANGLE_MAX_RPM, .decimals = 0 };

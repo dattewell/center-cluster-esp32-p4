@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdint.h>
+#include "debug_level.h"
 
 static const char *TAG_ODOMETER = "ODOMETER";
 
@@ -131,7 +132,7 @@ static void update_odo_if_needed(lv_obj_t *label, int digit) {
     const char *old_text = lv_label_get_text(label);
     if (strcmp(old_text, new_value) != 0) {
         #if ENABLE_LOGS
-            ESP_LOGI(TAG_ODOMETER, "old_text=%s new_value=%s", old_text, new_value);
+            LOG_NOISY(TAG_ODOMETER, "old_text=%s new_value=%s", old_text, new_value);
         #endif
         lv_label_set_text(label, new_value);
     }
@@ -142,7 +143,7 @@ void update_odometer(int miles) {
     if (miles != last_miles) {
         last_miles = miles;
         #if ENABLE_LOGS
-            ESP_LOGI(TAG_ODOMETER, "miles=%d", miles);
+            LOG_NOISY(TAG_ODOMETER, "miles=%d", miles);
         #endif    // Loop through each of the 6 odometer labels and update them with the corresponding digit
         lv_obj_t *odo_labels[6] = {
             ui_Odometer1, ui_Odometer2, ui_Odometer3, ui_Odometer4, ui_Odometer5, ui_Odometer6

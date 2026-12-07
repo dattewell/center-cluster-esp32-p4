@@ -8,3 +8,9 @@ dependencies:
   # esp_lvgl_port (was pinned to 2.8.0) removed 2026-10-29: Waveshare BSP
   # 3.x runs LVGL through espressif/esp_lvgl_adapter instead, pulled in by
   # the BSP itself.
+  # Wi-Fi via the module's ESP32-C6 co-processor over SDIO (wifi_files.c).
+  # Same versions as Waveshare's own 04_wifistation example for IDF 5.5.
+  # The default esp_hosted SDIO pins (P4 GPIO14-19, C6 reset on GPIO54) match
+  # this board's schematic, so no pin overrides are needed.
+  espressif/esp_wifi_remote: "0.14.*"
+  espressif/esp_hosted: "1.4.*"

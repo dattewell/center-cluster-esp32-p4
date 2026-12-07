@@ -73,3 +73,7 @@ void cpu_stats_init(void) {
     lv_obj_align_to(s_cpu_label, demo_badge_widget(), LV_ALIGN_OUT_BOTTOM_MID, 0, 4);
     lv_timer_create(cpu_stats_timer_cb, 1000, NULL);
 }
+
+void cpu_stats_set_visible(bool visible) {
+    if (s_cpu_label) lv_obj_set_hidden(s_cpu_label, !visible);
+}

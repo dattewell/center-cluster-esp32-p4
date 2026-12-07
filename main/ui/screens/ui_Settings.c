@@ -14,6 +14,16 @@ lv_obj_t * ui_Nightime = NULL;
 lv_obj_t * ui_DaytimeValue = NULL;
 lv_obj_t * ui_NightimeLabel1 = NULL;
 lv_obj_t * ui_NightimeValue = NULL;
+lv_obj_t * ui_WifiLabel = NULL;
+lv_obj_t * ui_WifiSwitch = NULL;
+lv_obj_t * ui_WifiStatus = NULL;
+lv_obj_t * ui_DebugLabel = NULL;
+lv_obj_t * ui_DebugLevel = NULL;
+lv_obj_t * ui_TZlabel = NULL;
+lv_obj_t * ui_TimeZone = NULL;
+lv_obj_t * ui_OdoButton = NULL;
+lv_obj_t * ui_OdoLabel = NULL;
+lv_obj_t * ui_Arc1 = NULL;
 // event funtions
 void ui_event_Settings(lv_event_t * e)
 {
@@ -38,6 +48,15 @@ void ui_event_DemoSwitch(lv_event_t * e)
     }
 }
 
+void ui_event_WifiSwitch(lv_event_t * e)
+{
+    lv_event_code_t event_code = lv_event_get_code(e);
+
+    if(event_code == LV_EVENT_PRESSED) {
+        ChangeDemoMode(e);
+    }
+}
+
 // build funtions
 
 void ui_Settings_screen_init(void)
@@ -48,17 +67,17 @@ void ui_Settings_screen_init(void)
     lv_obj_set_style_bg_opa(ui_Settings, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_DemoSwitch = lv_switch_create(ui_Settings);
-    lv_obj_set_width(ui_DemoSwitch, 261);
-    lv_obj_set_height(ui_DemoSwitch, 115);
-    lv_obj_set_x(ui_DemoSwitch, 0);
-    lv_obj_set_y(ui_DemoSwitch, 178);
+    lv_obj_set_width(ui_DemoSwitch, 125);
+    lv_obj_set_height(ui_DemoSwitch, 60);
+    lv_obj_set_x(ui_DemoSwitch, 118);
+    lv_obj_set_y(ui_DemoSwitch, 239);
     lv_obj_set_align(ui_DemoSwitch, LV_ALIGN_CENTER);
 
     ui_DemoLabel = lv_label_create(ui_Settings);
     lv_obj_set_width(ui_DemoLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_DemoLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_DemoLabel, -9);
-    lv_obj_set_y(ui_DemoLabel, 90);
+    lv_obj_set_x(ui_DemoLabel, -80);
+    lv_obj_set_y(ui_DemoLabel, 240);
     lv_obj_set_align(ui_DemoLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_DemoLabel, "Demo Mode");
     lv_obj_set_style_text_color(ui_DemoLabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -71,8 +90,8 @@ void ui_Settings_screen_init(void)
     if(lv_slider_get_mode(ui_Daytime) == LV_SLIDER_MODE_RANGE) lv_slider_set_start_value(ui_Daytime, 0, LV_ANIM_OFF);
     lv_obj_set_width(ui_Daytime, 300);
     lv_obj_set_height(ui_Daytime, 40);
-    lv_obj_set_x(ui_Daytime, -3);
-    lv_obj_set_y(ui_Daytime, -231);
+    lv_obj_set_x(ui_Daytime, 60);
+    lv_obj_set_y(ui_Daytime, 81);
     lv_obj_set_align(ui_Daytime, LV_ALIGN_CENTER);
 
     //Compensating for LVGL9.1 draw crash with bar/slider max value when top-padding is nonzero and right-padding is 0
@@ -81,10 +100,10 @@ void ui_Settings_screen_init(void)
     ui_NightimeLabel = lv_label_create(ui_Settings);
     lv_obj_set_width(ui_NightimeLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_NightimeLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_NightimeLabel, 0);
-    lv_obj_set_y(ui_NightimeLabel, -174);
+    lv_obj_set_x(ui_NightimeLabel, -208);
+    lv_obj_set_y(ui_NightimeLabel, 160);
     lv_obj_set_align(ui_NightimeLabel, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_NightimeLabel, "Nightime brightness");
+    lv_label_set_text(ui_NightimeLabel, "Nightime");
     lv_obj_set_style_text_color(ui_NightimeLabel, lv_color_hex(0xFFFFFF),
                                 (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_NightimeLabel, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -92,13 +111,13 @@ void ui_Settings_screen_init(void)
                                (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_Nightime = lv_slider_create(ui_Settings);
-    lv_slider_set_range(ui_Nightime, 10, 60);
-    lv_slider_set_value(ui_Nightime, 35, LV_ANIM_OFF);
+    lv_slider_set_range(ui_Nightime, 20, 80);
+    lv_slider_set_value(ui_Nightime, 40, LV_ANIM_OFF);
     if(lv_slider_get_mode(ui_Nightime) == LV_SLIDER_MODE_RANGE) lv_slider_set_start_value(ui_Nightime, 0, LV_ANIM_OFF);
-    lv_obj_set_width(ui_Nightime, 288);
+    lv_obj_set_width(ui_Nightime, 300);
     lv_obj_set_height(ui_Nightime, 40);
-    lv_obj_set_x(ui_Nightime, -2);
-    lv_obj_set_y(ui_Nightime, -121);
+    lv_obj_set_x(ui_Nightime, 58);
+    lv_obj_set_y(ui_Nightime, 164);
     lv_obj_set_align(ui_Nightime, LV_ALIGN_CENTER);
 
     //Compensating for LVGL9.1 draw crash with bar/slider max value when top-padding is nonzero and right-padding is 0
@@ -107,8 +126,8 @@ void ui_Settings_screen_init(void)
     ui_DaytimeValue = lv_label_create(ui_Settings);
     lv_obj_set_width(ui_DaytimeValue, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_DaytimeValue, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_DaytimeValue, 189);
-    lv_obj_set_y(ui_DaytimeValue, -232);
+    lv_obj_set_x(ui_DaytimeValue, -49);
+    lv_obj_set_y(ui_DaytimeValue, 81);
     lv_obj_set_align(ui_DaytimeValue, LV_ALIGN_CENTER);
     lv_label_set_text(ui_DaytimeValue, "50");
     lv_obj_set_style_text_color(ui_DaytimeValue, lv_color_hex(0xFFFFFF),
@@ -120,10 +139,10 @@ void ui_Settings_screen_init(void)
     ui_NightimeLabel1 = lv_label_create(ui_Settings);
     lv_obj_set_width(ui_NightimeLabel1, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_NightimeLabel1, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_NightimeLabel1, -11);
-    lv_obj_set_y(ui_NightimeLabel1, -280);
+    lv_obj_set_x(ui_NightimeLabel1, -215);
+    lv_obj_set_y(ui_NightimeLabel1, 84);
     lv_obj_set_align(ui_NightimeLabel1, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_NightimeLabel1, "Daytime brightness");
+    lv_label_set_text(ui_NightimeLabel1, "Daytime");
     lv_obj_set_style_text_color(ui_NightimeLabel1, lv_color_hex(0xFFFFFF),
                                 (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_NightimeLabel1, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -133,8 +152,8 @@ void ui_Settings_screen_init(void)
     ui_NightimeValue = lv_label_create(ui_Settings);
     lv_obj_set_width(ui_NightimeValue, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_NightimeValue, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_NightimeValue, 189);
-    lv_obj_set_y(ui_NightimeValue, -122);
+    lv_obj_set_x(ui_NightimeValue, -52);
+    lv_obj_set_y(ui_NightimeValue, 162);
     lv_obj_set_align(ui_NightimeValue, LV_ALIGN_CENTER);
     lv_label_set_text(ui_NightimeValue, "40");
     lv_obj_set_style_text_color(ui_NightimeValue, lv_color_hex(0xFFFFFF),
@@ -143,7 +162,115 @@ void ui_Settings_screen_init(void)
     lv_obj_set_style_text_font(ui_NightimeValue, &lv_font_montserrat_40,
                                (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
+    ui_WifiLabel = lv_label_create(ui_Settings);
+    lv_obj_set_width(ui_WifiLabel, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_WifiLabel, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_WifiLabel, -213);
+    lv_obj_set_y(ui_WifiLabel, -174);
+    lv_obj_set_align(ui_WifiLabel, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_WifiLabel, "Wifi");
+    lv_obj_set_style_text_color(ui_WifiLabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_WifiLabel, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_WifiLabel, &lv_font_montserrat_40, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_WifiSwitch = lv_switch_create(ui_Settings);
+    lv_obj_set_width(ui_WifiSwitch, 125);
+    lv_obj_set_height(ui_WifiSwitch, 60);
+    lv_obj_set_x(ui_WifiSwitch, -79);
+    lv_obj_set_y(ui_WifiSwitch, -178);
+    lv_obj_set_align(ui_WifiSwitch, LV_ALIGN_CENTER);
+
+    ui_WifiStatus = lv_label_create(ui_Settings);
+    lv_obj_set_width(ui_WifiStatus, 277);
+    lv_obj_set_height(ui_WifiStatus, 60);
+    lv_obj_set_x(ui_WifiStatus, 175);
+    lv_obj_set_y(ui_WifiStatus, -176);
+    lv_obj_set_align(ui_WifiStatus, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_WifiStatus, "");
+    lv_obj_set_style_text_color(ui_WifiStatus, lv_color_hex(0xFFFFFF),
+                                (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_WifiStatus, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_WifiStatus, &lv_font_montserrat_14, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_DebugLabel = lv_label_create(ui_Settings);
+    lv_obj_set_width(ui_DebugLabel, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_DebugLabel, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_DebugLabel, -176);
+    lv_obj_set_y(ui_DebugLabel, 0);
+    lv_obj_set_align(ui_DebugLabel, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_DebugLabel, "Debug Level");
+    lv_obj_set_style_text_color(ui_DebugLabel, lv_color_hex(0xFFFFFF),
+                                (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_DebugLabel, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_DebugLabel, &lv_font_montserrat_40, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_DebugLevel = lv_dropdown_create(ui_Settings);
+    lv_dropdown_set_options(ui_DebugLevel, "No Debug\nInformational\nFull Debug");
+    lv_obj_set_width(ui_DebugLevel, 203);
+    lv_obj_set_height(ui_DebugLevel, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_DebugLevel, 76);
+    lv_obj_set_y(ui_DebugLevel, 1);
+    lv_obj_set_align(ui_DebugLevel, LV_ALIGN_CENTER);
+    lv_obj_set_scroll_on_focus(ui_DebugLevel, true);
+    lv_obj_set_style_text_font(ui_DebugLevel, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_TZlabel = lv_label_create(ui_Settings);
+    lv_obj_set_width(ui_TZlabel, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_TZlabel, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_TZlabel, -203);
+    lv_obj_set_y(ui_TZlabel, -78);
+    lv_obj_set_align(ui_TZlabel, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_TZlabel, "Timezone");
+    lv_obj_set_style_text_color(ui_TZlabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_TZlabel, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_TZlabel, &lv_font_montserrat_40, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_TimeZone = lv_dropdown_create(ui_Settings);
+    lv_dropdown_set_options(ui_TimeZone,
+                            "UTC-11 American Samoa\nUTC-10 Hawaii\nUTC-9 Alaska\nUTC-8 Pacific (US, Canada)\nUTC-7 Mountain (US, Canada)\nUTC-7 Arizona\nUTC-6 Central (US, Canada)\nUTC-6 Mexico City, Central America\nUTC-5 Eastern (US, Canada)\nUTC-5 Bogota, Lima, Quito\nUTC-4 Atlantic (Canada)\nUTC-4 Caracas, La Paz\nUTC-4 Santiago\nUTC-3:30 Newfoundland\nUTC-3 Buenos Aires, Sao Paulo\nUTC-2 Mid-Atlantic\nUTC-1 Azores\nUTC+0 UTC\nUTC+0 London, Dublin, Lisbon\nUTC+0 Reykjavik, Accra\nUTC+1 Paris, Berlin, Rome, Madrid\nUTC+1 Lagos, West Africa\nUTC+2 Athens, Helsinki, Kyiv\nUTC+2 Cairo\nUTC+2 Jerusalem\nUTC+2 Johannesburg\nUTC+3 Moscow, Istanbul\nUTC+3 Riyadh, Nairobi\nUTC+3:30 Tehran\nUTC+4 Dubai\nUTC+4:30 Kabul\nUTC+5 Karachi, Tashkent\nUTC+5:30 India, Sri Lanka\nUTC+5:45 Kathmandu\nUTC+6 Dhaka\nUTC+6:30 Yangon\nUTC+7 Bangkok, Jakarta, Hanoi\nUTC+8 China, Singapore, Perth\nUTC+9 Japan, Korea\nUTC+9:30 Darwin\nUTC+9:30 Adelaide\nUTC+10 Brisbane\nUTC+10 Sydney, Melbourne, Hobart\nUTC+11 Noumea, Solomon Islands\nUTC+12 New Zealand\nUTC+12 Fiji\nUTC+12:45 Chatham Islands\nUTC+13 Tonga, Samoa");
+    lv_obj_set_width(ui_TimeZone, 363);
+    lv_obj_set_height(ui_TimeZone, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_TimeZone, 105);
+    lv_obj_set_y(ui_TimeZone, -83);
+    lv_obj_set_align(ui_TimeZone, LV_ALIGN_CENTER);
+    lv_obj_set_scroll_on_focus(ui_TimeZone, true);
+    lv_obj_set_style_text_font(ui_TimeZone, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    lv_obj_set_style_text_font(lv_dropdown_get_list(ui_TimeZone), &lv_font_montserrat_18,
+                               (lv_style_selector_t) LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_OdoButton = lv_button_create(ui_Settings);
+    lv_obj_set_width(ui_OdoButton, 100);
+    lv_obj_set_height(ui_OdoButton, 50);
+    lv_obj_set_x(ui_OdoButton, 14);
+    lv_obj_set_y(ui_OdoButton, -255);
+    lv_obj_set_align(ui_OdoButton, LV_ALIGN_CENTER);
+    lv_obj_set_scrollable(ui_OdoButton, false);
+    lv_obj_set_scroll_on_focus(ui_OdoButton, true);
+
+    ui_OdoLabel = lv_label_create(ui_OdoButton);
+    lv_obj_set_width(ui_OdoLabel, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_OdoLabel, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_align(ui_OdoLabel, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_OdoLabel, "Set Odo");
+    lv_obj_set_style_text_color(ui_OdoLabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_OdoLabel, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_OdoLabel, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_Arc1 = lv_arc_create(ui_Settings);
+    lv_obj_set_width(ui_Arc1, 700);
+    lv_obj_set_height(ui_Arc1, 700);
+    lv_obj_set_align(ui_Arc1, LV_ALIGN_CENTER);
+    lv_obj_set_hidden(ui_Arc1, true);
+    lv_obj_set_clickable(ui_Arc1, false);
+    lv_obj_set_press_lock(ui_Arc1, false);
+    lv_obj_set_click_focusable(ui_Arc1, false);
+    lv_obj_set_gesture_bubble(ui_Arc1, false);
+    lv_obj_set_snappable(ui_Arc1, false);
+    lv_arc_set_value(ui_Arc1, 0);
+
     lv_obj_add_event_cb(ui_DemoSwitch, ui_event_DemoSwitch, LV_EVENT_ALL, NULL);
+    lv_obj_add_event_cb(ui_WifiSwitch, ui_event_WifiSwitch, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_Settings, ui_event_Settings, LV_EVENT_ALL, NULL);
 
 }
@@ -162,5 +289,15 @@ void ui_Settings_screen_destroy(void)
     ui_DaytimeValue = NULL;
     ui_NightimeLabel1 = NULL;
     ui_NightimeValue = NULL;
+    ui_WifiLabel = NULL;
+    ui_WifiSwitch = NULL;
+    ui_WifiStatus = NULL;
+    ui_DebugLabel = NULL;
+    ui_DebugLevel = NULL;
+    ui_TZlabel = NULL;
+    ui_TimeZone = NULL;
+    ui_OdoButton = NULL;
+    ui_OdoLabel = NULL;
+    ui_Arc1 = NULL;
 
 }

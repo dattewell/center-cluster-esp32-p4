@@ -1,0 +1,333 @@
+// Wi-Fi file server - see wifi_files.h.
+//
+// Switching Wi-Fi on brings up the ESP32-C6 over SDIO and can take a second
+// or two, so the Settings switch never does it directly: it only posts a
+// request to wifi_task, and LVGL keeps drawing meanwhile.
+
+#include <ctype.h>
+#include <dirent.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "esp_check.h"
+#include "esp_event.h"
+#include "esp_heap_caps.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+#include "bsp/esp-bsp.h"
+#include "bsp/display.h"
+#include "lvgl.h"
+#include "ui.h"
+#include "wifi_files.h"
+
+static const char *TAG = "wifi_files";
+
+#define AP_CHANNEL        6
+#define AP_MAX_CLIENTS    2
+#define FILE_URI_PREFIX   "/file/"
+#define SEND_CHUNK_BYTES  (16 * 1024)
+#define KEEP_NEWEST       10   // the web page's "delete the rest" button keeps this many of each kind
+
+static QueueHandle_t s_requests;   // bool: true = turn on, false = turn off
+static httpd_handle_t s_server;
+static bool s_wifi_ready;          // esp_wifi_init() done (only ever once)
+
+//------------------------------ web pages ------------------------------//
+
+// The card's files, newest first. The dash's clock is never set, so file
+// dates on the card are meaningless; "newest" comes from the sequence number
+// in the name instead (dashrpm_debug_0042.log, coredump_0003.elf). Files are
+// grouped by the part of the name before the number, so each kind is sorted
+// - and trimmed by "keep newest" - on its own.
+#define MAX_LISTED_FILES  512
+
+typedef struct { char *name; long size; } file_entry_t;
+
+// Compares like a person would: digit runs by value, so 10000 sorts after 9999.
+static int natural_cmp(const char *a, const char *b) {
+    while (*a && *b) {
+        if (isdigit((unsigned char)*a) && isdigit((unsigned char)*b)) {
+            unsigned long na = strtoul(a, (char **)&a, 10);
+            unsigned long nb = strtoul(b, (char **)&b, 10);
+            if (na != nb) return na < nb ? -1 : 1;
+        } else {
+            if (*a != *b) return (unsigned char)*a - (unsigned char)*b;
+            a++; b++;
+        }
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
+static int newest_first(const void *x, const void *y) {
+    return natural_cmp(((const file_entry_t *)y)->name, ((const file_entry_t *)x)->name);
+}
+
+// Length of the "kind" part of a name: everything before the first digit.
+static size_t kind_len(const char *name) {
+    return strcspn(name, "0123456789");
+}
+
+static bool same_kind(const char *a, const char *b) {
+    size_t n = kind_len(a);
+    return n == kind_len(b) && strncmp(a, b, n) == 0;
+}
+
+// Reads the card's top folder into a newly allocated, sorted list.
+// Returns the count, or -1 if there's no card. Free with free_files().
+static int read_files(file_entry_t **out) {
+    DIR *dir = opendir(BSP_SD_MOUNT_POINT);
+    if (dir == NULL) return -1;
+
+    file_entry_t *files = heap_caps_calloc(MAX_LISTED_FILES, sizeof(*files), MALLOC_CAP_SPIRAM);
+    int n = 0;
+    char path[300];
+    struct dirent *e;
+    while (files && n < MAX_LISTED_FILES && (e = readdir(dir)) != NULL) {
+        if (e->d_type == DT_DIR) continue;
+        snprintf(path, sizeof(path), BSP_SD_MOUNT_POINT "/%s", e->d_name);
+        struct stat st;
+        files[n].name = strdup(e->d_name);
+        files[n].size = (stat(path, &st) == 0) ? (long)st.st_size : -1;
+        if (files[n].name) n++;
+    }
+    closedir(dir);
+
+    if (files) qsort(files, n, sizeof(*files), newest_first);
+    *out = files;
+    return files ? n : 0;
+}
+
+static void free_files(file_entry_t *files, int n) {
+    for (int i = 0; i < n; i++) free(files[i].name);
+    free(files);
+}
+
+// GET /  - lists every file on the card, newest first, each one a download
+// link, with a button to delete all but the newest few of each kind.
+static esp_err_t list_handler(httpd_req_t *req) {
+    httpd_resp_set_type(req, "text/html");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");   // always show the card as it is now
+    httpd_resp_sendstr_chunk(req,
+        "<!doctype html><html><head><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width,initial-scale=1'>"
+        "<title>MMdash files</title><style>"
+        "body{font-family:sans-serif;margin:1em}"
+        "td{padding:.4em .8em}td:last-child{text-align:right}"
+        "button{font-size:1em;padding:.5em 1em;margin:.5em 0}"
+        "</style></head><body><h2>MMdash SD card</h2>");
+
+    // After a clear, clear_handler sends the browser back here with ?deleted=N.
+    char query[32], deleted[8];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "deleted", deleted, sizeof(deleted)) == ESP_OK) {
+        char msg[64];
+        snprintf(msg, sizeof(msg), "<p><b>Deleted %s file(s).</b></p>", deleted);
+        httpd_resp_sendstr_chunk(req, msg);
+    }
+
+    file_entry_t *files;
+    int n = read_files(&files);
+    if (n < 0) {
+        httpd_resp_sendstr_chunk(req, "<p>No SD card found.</p></body></html>");
+        return httpd_resp_sendstr_chunk(req, NULL);
+    }
+
+    char line[640];
+    snprintf(line, sizeof(line),
+             "<form method=post action=/clear onsubmit=\"return confirm("
+             "'Delete everything except the newest %d of each kind of file?')\">"
+             "<button>Keep newest %d, delete the rest</button></form><table>",
+             KEEP_NEWEST, KEEP_NEWEST);
+    httpd_resp_sendstr_chunk(req, line);
+
+    for (int i = 0; i < n; i++) {
+        snprintf(line, sizeof(line),
+                 "<tr><td><a href='" FILE_URI_PREFIX "%s' download>%s</a></td>"
+                 "<td>%ld KB</td></tr>",
+                 files[i].name, files[i].name, (files[i].size + 1023) / 1024);
+        httpd_resp_sendstr_chunk(req, line);
+    }
+    free_files(files, n);
+
+    httpd_resp_sendstr_chunk(req, "</table></body></html>");
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+// POST /clear  - deletes all but the newest KEEP_NEWEST files of each kind.
+// The debug log being written right now is always the newest of its kind, so
+// it's never deleted.
+static esp_err_t clear_handler(httpd_req_t *req) {
+    file_entry_t *files;
+    int n = read_files(&files);
+    int deleted = 0, kept_of_kind = 0;
+    char path[300];
+    for (int i = 0; i < n; i++) {
+        if (i == 0 || !same_kind(files[i].name, files[i - 1].name)) kept_of_kind = 0;
+        if (kept_of_kind < KEEP_NEWEST) {
+            kept_of_kind++;
+            continue;
+        }
+        snprintf(path, sizeof(path), BSP_SD_MOUNT_POINT "/%s", files[i].name);
+        if (remove(path) == 0) deleted++;
+    }
+    if (n >= 0) free_files(files, n);
+    ESP_LOGI(TAG, "Clear: deleted %d file(s)", deleted);
+
+    char location[32];
+    snprintf(location, sizeof(location), "/?deleted=%d", deleted);
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", location);
+    return httpd_resp_send(req, NULL, 0);
+}
+
+// GET /file/<name>  - sends one file from the SD card as a download. A file
+// that's still being written (the current debug log) is sent as far as it
+// had been saved to the card when the download started.
+static esp_err_t file_handler(httpd_req_t *req) {
+    const char *name = req->uri + strlen(FILE_URI_PREFIX);
+    // Only plain file names in the card's top folder - no paths, no "..".
+    if (*name == '\0' || strchr(name, '/') || strchr(name, '?') || strstr(name, "..")) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Bad file name");
+    }
+
+    char path[300];
+    snprintf(path, sizeof(path), BSP_SD_MOUNT_POINT "/%s", name);
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "No such file");
+    }
+
+    char *buf = heap_caps_malloc(SEND_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+    if (buf == NULL) {
+        fclose(f);
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+
+    char disposition[300];
+    snprintf(disposition, sizeof(disposition), "attachment; filename=\"%s\"", name);
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Content-Disposition", disposition);
+
+    esp_err_t err = ESP_OK;
+    size_t n;
+    while ((n = fread(buf, 1, SEND_CHUNK_BYTES, f)) > 0) {
+        err = httpd_resp_send_chunk(req, buf, n);
+        if (err != ESP_OK) break;   // browser gave up
+    }
+    fclose(f);
+    free(buf);
+    return (err == ESP_OK) ? httpd_resp_send_chunk(req, NULL, 0) : err;
+}
+
+static esp_err_t start_server(void) {
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.uri_match_fn = httpd_uri_match_wildcard;
+    cfg.stack_size = 8192;
+    ESP_RETURN_ON_ERROR(httpd_start(&s_server, &cfg), TAG, "httpd_start");
+
+    static const httpd_uri_t list = { .uri = "/", .method = HTTP_GET, .handler = list_handler };
+    static const httpd_uri_t file = { .uri = FILE_URI_PREFIX "*", .method = HTTP_GET, .handler = file_handler };
+    static const httpd_uri_t clear = { .uri = "/clear", .method = HTTP_POST, .handler = clear_handler };
+    httpd_register_uri_handler(s_server, &list);
+    httpd_register_uri_handler(s_server, &file);
+    httpd_register_uri_handler(s_server, &clear);
+    return ESP_OK;
+}
+
+//------------------------------ Wi-Fi on/off ------------------------------//
+
+static esp_err_t wifi_first_init(void) {
+    ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
+    esp_err_t err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;   // already made is fine
+    esp_netif_create_default_wifi_ap();
+
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_RETURN_ON_ERROR(esp_wifi_init(&init), TAG, "esp_wifi_init");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG, "storage");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), TAG, "mode");
+
+    wifi_config_t ap = {
+        .ap = {
+            .ssid           = WIFI_FILES_SSID,
+            .ssid_len       = sizeof(WIFI_FILES_SSID) - 1,
+            .password       = WIFI_FILES_PASSWORD,
+            .channel        = AP_CHANNEL,
+            .max_connection = AP_MAX_CLIENTS,
+            .authmode       = WIFI_AUTH_WPA2_PSK,
+        },
+    };
+    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &ap), TAG, "config");
+    s_wifi_ready = true;
+    return ESP_OK;
+}
+
+static esp_err_t wifi_on(void) {
+    if (!s_wifi_ready) ESP_RETURN_ON_ERROR(wifi_first_init(), TAG, "init");
+    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "esp_wifi_start");
+    return start_server();
+}
+
+static void wifi_off(void) {
+    if (s_server) {
+        httpd_stop(s_server);
+        s_server = NULL;
+    }
+    if (s_wifi_ready) esp_wifi_stop();
+}
+
+static void show_status(const char *text, bool on) {
+    bsp_display_lock((uint32_t)-1);
+    lv_label_set_text(ui_WifiStatus, text);
+    if (on) lv_obj_add_state(ui_WifiSwitch, LV_STATE_CHECKED);
+    else    lv_obj_remove_state(ui_WifiSwitch, LV_STATE_CHECKED);
+    bsp_display_unlock();
+}
+
+static void wifi_task(void *arg) {
+    bool want_on;
+    for (;;) {
+        xQueueReceive(s_requests, &want_on, portMAX_DELAY);
+        if (want_on && s_server == NULL) {
+            show_status("Starting Wi-Fi...", true);
+            esp_err_t err = wifi_on();
+            if (err == ESP_OK) {
+                ESP_LOGI(TAG, "Wi-Fi on: join %s, open http://192.168.4.1", WIFI_FILES_SSID);
+                show_status(WIFI_FILES_SSID "  /  " WIFI_FILES_PASSWORD "\nhttp://192.168.4.1", true);
+            } else {
+                ESP_LOGE(TAG, "Wi-Fi failed to start: %s", esp_err_to_name(err));
+                wifi_off();
+                show_status("Wi-Fi failed - see log", false);
+            }
+        } else if (!want_on && s_server != NULL) {
+            wifi_off();
+            ESP_LOGI(TAG, "Wi-Fi off");
+            show_status("", false);
+        }
+    }
+}
+
+//------------------------------ Settings UI ------------------------------//
+
+// Runs in the LVGL task: just pass the request on, never block here.
+static void switch_changed_cb(lv_event_t *e) {
+    bool on = lv_obj_has_state(ui_WifiSwitch, LV_STATE_CHECKED);
+    xQueueSend(s_requests, &on, 0);
+}
+
+// The switch (ui_WifiSwitch) and status line (ui_WifiStatus) are designed in
+// SquareLine on the Settings screen; this only wires them up.
+void wifi_files_ui_init(void) {
+    lv_label_set_text(ui_WifiStatus, "");
+    lv_obj_add_event_cb(ui_WifiSwitch, switch_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    s_requests = xQueueCreate(4, sizeof(bool));
+    xTaskCreate(wifi_task, "wifi_files", 4096, NULL, 2, NULL);
+}
