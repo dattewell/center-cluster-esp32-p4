@@ -41,6 +41,7 @@ idf_component_register(
         "ui/images/ui_img_tach_needle_crop_png.c"
         "ui/images/ui_img_tach_hub_crop_png.c"
         "ui/images/ui_img_tach_readout_panel_png.c"
+        "ui/images/ui_img_tach_scale_800_png.c"
         "ui/fonts/ui_font_DIN_1451__96.c"
         "ui/fonts/ui_font_DIN_1451_Mittelschrift_.c"
         "ui/fonts/ui_font_DSGE7_Classic_80.c"
