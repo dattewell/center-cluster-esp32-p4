@@ -28,11 +28,6 @@
 #define AFR_BAUD_RATE  9600
 //--------------------------------------------------------------------//
 
-// AFR gauge angle range, calibrated against the dial artwork. Shared with
-// demo.c's synthetic sweep.
-#define AFR_GAUGE_MIN_VALUE    10.0f
-#define AFR_GAUGE_MAX_VALUE    18.0f
-
 //-------------------------AFR sensor (LSU ADV) temperature status-------------------------//
 // Thresholds per the LSU ADV element's operating spec: below 350C the
 // controller is still waiting out the condensation phase (no valid data);

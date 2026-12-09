@@ -484,10 +484,11 @@ the PWM element. Turn GPIO51 on and leave it on — do not attempt to PWM it.
 ## 8. GPS — u-blox M10 (GPIO29 RX / GPIO28 TX)
 
 ```c
-#define GPS_UART_NUM   UART_NUM_2
+#define GPS_UART_NUM   UART_NUM_3
 #define GPS_TX_GPIO    28   // ESP -> module (config commands)
 #define GPS_RX_GPIO    29   // module -> ESP (NMEA)
-#define GPS_BAUD       9600 // u-blox M10 default; confirm against your module
+#define GPS_BAUD       38400 // this module's setting, confirmed on the bench 2026-09-20
+                             // (9600, the u-blox default, gave garbled bytes)
 ```
 
 Direct 3.3 V connection, no level shifting, no series protection.
@@ -496,7 +497,7 @@ Module is powered from the carrier board's 3.3 V (J5.1), drawing ~25–30 mA.
 Speed comes from NMEA `RMC` (or `VTG`). Prefer configuring the module to output
 only what you use, at 5–10 Hz, to reduce parsing load.
 
-### Speed units — display both
+### Speed units
 
 Speed and odometer units are **user settings** (Settings1 > Speed / Odometer,
 `main/display_units.c`), saved in NVS, defaulting to **MPH** and **Miles**.
@@ -512,9 +513,10 @@ km/h also swaps the MainSpeedo dial to `ui_MainBackgroundKM` and its needle scal
 | `VTG` | 7 | **km/h** — use this, no conversion needed |
 | `RMC` | 7 | knots — multiply by 1.852 |
 
-**Keep one internal unit and convert only at render time.** Hold speed in km/h
-and distance in **metres**; derive mph for display. Do not maintain two speed
-variables — they will drift apart.
+**Keep one internal unit and convert only at render time.** The firmware holds
+speed in **mph** (`gauge_data_t.speed_mph`, straight from the GPS library) and
+distance in **metres**, and derives km/h / km only for display. Do not
+maintain two speed variables — they will drift apart.
 
 This matters most for the odometer: the NVS write trigger in §9 is every 100 m
 of accumulated distance. Keep that accumulator in metres regardless of display

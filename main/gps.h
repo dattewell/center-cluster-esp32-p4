@@ -22,10 +22,6 @@
 // safe middle. "GPS fixes per second" in the log shows what it really delivers.
 #define GPS_FIX_INTERVAL_MS 200
 
-// POSIX TZ rule for NZ local time (NZST/NZDT, DST included) - used both here
-// and once at boot in app_main() to seed the default TZ.
-#define NZ_TZ "NZST-12NZDT-13,M9.5.0,M4.1.0/3"
-
 // Feeds NMEA/UBX bytes into TinyGPS++, updates the speed field on the shared
 // gauge data bus, and accumulates high-quality position updates into the
 // odometer.

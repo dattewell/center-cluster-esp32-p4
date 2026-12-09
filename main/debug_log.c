@@ -28,10 +28,10 @@ static const char *TAG_DEBUGLOG = "DEBUGLOG";
 // Debug log files are named dashrpm_debug_NNNN.log (NNNN = a persistent NVS
 // boot counter, own namespace/key from the crash-dump relay's "crashlog"/
 // "seq" so this - which increments every boot, not just on a crash -
-// doesn't perturb that one). No RTC on this board and nothing sets the
-// system clock from GPS, so a real calendar-date filename isn't available
-// at boot; a monotonic counter is the reliable alternative. See
-// debug_log_to_sd_init() for the matching keep-last-N cleanup.
+// doesn't perturb that one). There's no RTC, and the clock is only set once
+// GPS reports the time (gps.c), long after the file has to be opened - so
+// the name uses a counter, not a date. See debug_log_to_sd_init() for the
+// matching keep-last-N cleanup.
 #define DEBUG_LOG_RETAIN_COUNT 50
 
 // Reads-and-increments a persistent NVS "seq" counter, used to give
@@ -111,7 +111,6 @@ void relay_coredump_to_sd(void) {
     }
 }
 
-#if ENABLE_LOGS
 static FILE *s_debug_log_file = NULL;
 
 // Queue of formatted log lines, drained by debug_log_writer_task() below.
@@ -165,8 +164,8 @@ static int debug_log_tee_vprintf(const char *fmt, va_list args) {
 // (gps.c set_clock_from_gps_once()) - it starts at 1970 on every power-up.
 #define CLOCK_SET_AFTER  1704067200   // 2024-01-01
 
-// Writes one log line, starting it with the NZ time ("14:32:07 ") once GPS has
-// set the clock. Before that, lines only have the usual time since boot, so a
+// Writes one log line, starting it with the local time ("14:32:07", in the
+// Settings > Time Zone zone) once GPS has set the clock. Before that, lines only have the usual time since boot, so a
 // guessed time can never be mistaken for a real one. A log call doesn't always
 // end in a newline, so only text that starts a new line gets the time.
 static void write_line_with_time(const char *line) {
@@ -246,9 +245,7 @@ void debug_log_to_sd_init(void) {
         s_debug_log_file = NULL;
         return;
     }
-    // Core 1, alongside the other I/O tasks - see core-affinity comment on
-    // the sensor/UART task block in app_main().
-    xTaskCreatePinnedToCore(debug_log_writer_task, "debug_log_writer", 4096, NULL, 2, NULL, 1);
+    // Low priority, alongside the other I/O tasks (build_config.h).
+    xTaskCreatePinnedToCore(debug_log_writer_task, "debug_log_writer", 4096, NULL, 2, NULL, CORE_SENSORS);
     s_original_vprintf = esp_log_set_vprintf(debug_log_tee_vprintf);
 }
-#endif

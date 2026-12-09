@@ -2,7 +2,6 @@
 #include "shared_state.h"
 #include "sensors.h"
 #include "afr.h"
-#include "build_config.h"
 #include "ui.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -12,6 +11,13 @@
 static const char *TAG_DEMO = "DEMO";
 
 //-------------------------demo mode-------------------------//
+// Ranges the synthetic values sweep across. Coolant covers every thermometer
+// colour band; AFR spans rich to lean around stoichiometric 14.7.
+#define DEMO_TEMP_MIN_C   40.0f
+#define DEMO_TEMP_MAX_C   120.0f
+#define DEMO_AFR_MIN      10.0f
+#define DEMO_AFR_MAX      18.0f
+
 // Triangle wave 0..1..0 over period_ms, phase-shifted by an arbitrary offset
 // per gauge so they don't all peak/trough together.
 static float demo_wave01(int64_t now_ms, int period_ms, int phase_ms) {
@@ -29,10 +35,10 @@ void demo_task(void *arg) {
                 .rpm             = (int)(demo_wave01(now_ms, 4000, 0) * RPM_DIAL_MAX_RPM),
                 .speed_mph       = demo_wave01(now_ms, 6000, 1500) * 80.0f,
                 .water_temp_valid = true,
-                .water_temp_c    = TEMP_GAUGE_MIN_VALUE
-                    + demo_wave01(now_ms, 10000, 3000) * (TEMP_GAUGE_MAX_VALUE - TEMP_GAUGE_MIN_VALUE),
-                .afr             = AFR_GAUGE_MIN_VALUE
-                    + demo_wave01(now_ms, 7000, 2000) * (AFR_GAUGE_MAX_VALUE - AFR_GAUGE_MIN_VALUE),
+                .water_temp_c    = DEMO_TEMP_MIN_C
+                    + demo_wave01(now_ms, 10000, 3000) * (DEMO_TEMP_MAX_C - DEMO_TEMP_MIN_C),
+                .afr             = DEMO_AFR_MIN
+                    + demo_wave01(now_ms, 7000, 2000) * (DEMO_AFR_MAX - DEMO_AFR_MIN),
                 .afr_temp_c      = 200.0f + demo_wave01(now_ms, 9000, 4500) * 750.0f,  // sweeps all status bands
             };
             gauge_data_set_all(&demo_frame);
@@ -51,10 +57,10 @@ void demo_task(void *arg) {
 // Persistent "DEMO" badge, visible on every screen whenever g_demo_mode is
 // on - a driver glancing at the dash must never mistake a synthetic sweep
 // for real sensor data. Built on lv_layer_top(), LVGL's dedicated overlay
-// layer that renders above whichever of the three SquareLine screens is
-// currently active, rather than being added to each screen individually
-// (which would mean hand-editing SquareLine-generated files that get
-// overwritten on every re-export).
+// layer that renders above whichever SquareLine screen is currently active,
+// rather than being added to each screen individually (which would mean
+// hand-editing SquareLine-generated files that get overwritten on every
+// re-export).
 static lv_obj_t *s_demo_badge = NULL;
 
 void demo_badge_init(void) {
@@ -107,9 +113,7 @@ static void demo_switch_value_changed_cb(lv_event_t *e) {
         lv_obj_set_hidden(s_demo_badge, true);
     }
 
-    #if ENABLE_LOGS
-        ESP_LOGI(TAG_DEMO, "demo mode -> %s", g_demo_mode ? "ON" : "OFF");
-    #endif
+    ESP_LOGI(TAG_DEMO, "demo mode -> %s", g_demo_mode ? "ON" : "OFF");
 }
 
 void demo_ui_wire_events(void) {

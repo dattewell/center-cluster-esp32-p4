@@ -38,8 +38,7 @@ static void cpu_stats_timer_cb(lv_timer_t *timer) {
     if (elapsed_us <= 0) return;
 
     // Unsigned subtraction wraps correctly even across the u32 counter's
-    // overflow (CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U32), same as the RPM
-    // pcnt/tick-delta pattern used elsewhere.
+    // overflow (CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U32).
     uint32_t delta_idle0 = idle0 - prev_idle0;
     uint32_t delta_idle1 = idle1 - prev_idle1;
     prev_idle0 = idle0;

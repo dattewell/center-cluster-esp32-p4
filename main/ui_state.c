@@ -1,6 +1,5 @@
 #include "ui_state.h"
 #include "speedo.h"
-#include "build_config.h"
 #include "ui.h"
 #include "esp_log.h"
 
@@ -54,9 +53,7 @@ static void screen_loaded_cb(lv_event_t *e) {
     else if (screen == ui_Settings3)  { screen_name = "Settings3";  persist = false; }
     else                              { screen_name = "unknown";    persist = false; }
 
-    #if ENABLE_LOGS
-        ESP_LOGI(TAG_SCREEN, "-> %s", screen_name);
-    #endif
+    ESP_LOGI(TAG_SCREEN, "-> %s", screen_name);
 
     if (!persist) return;
 

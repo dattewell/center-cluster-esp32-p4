@@ -14,7 +14,6 @@
 #include "driver/uart.h"
 #include "driver/gpio.h"
 #include "gps_wrapper.h"
-#include <time.h>
 
 #include "build_config.h"
 #include "shared_state.h"
@@ -53,12 +52,6 @@
 //                                                --draws-->  LVGL widgets
 
 static const char *TAG_BOOT = "BOOT";
-
-// The ESP32-P4 has two CPU cores. Drawing the screen (LVGL) is kept on core 0
-// and everything that reads sensors or writes flash is kept on core 1, so
-// slow I/O can never make the needles stutter.
-#define CORE_DISPLAY     0
-#define CORE_SENSORS     1
 
 // Settings shared by every background task started in start_background_tasks().
 #define TASK_STACK_BYTES 4096
@@ -194,9 +187,7 @@ static void start_sd_card_features(void) {
             esp_err_t sd_err = bsp_sdcard_mount();
             if (sd_err == ESP_OK) {
                 relay_coredump_to_sd();
-                #if ENABLE_LOGS
-                    debug_log_to_sd_init();
-                #endif
+                debug_log_to_sd_init();
             } else {
                 ESP_LOGW(TAG_BOOT, "Mount failed (%s) - no card, wrong format, or card fault. "
                          "Crash-dump relay and debug log-to-SD won't run this boot. "
@@ -280,7 +271,7 @@ static void build_ui(void) {
 }
 
 // Starts the background tasks that read the sensors and save the odometer.
-// All of them run on CORE_SENSORS (see the comment on that constant).
+// All of them run on CORE_SENSORS (see build_config.h).
 static void start_background_tasks(void) {
     xTaskCreatePinnedToCore(save_miles_task, "save_miles_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
 
@@ -309,10 +300,6 @@ static void start_background_tasks(void) {
 // forced off first, and the sensor tasks must start last (CLAUDE.md Sec.11).
 void app_main(void) {
     force_afr_heater_off();
-
-    // Local time zone, used when showing the GPS clock.
-    setenv("TZ", NZ_TZ, 1);
-    tzset();
 
     if (!start_display()) {
         // Without a display there is nothing useful to run. Restart and try

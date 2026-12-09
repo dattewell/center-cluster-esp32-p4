@@ -2,6 +2,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// The odometer is kept in metres; this converts for a miles display.
+#define METERS_PER_MILE  1609.344
+
 // Open NVS and restore the newest valid odometer record.
 void odometer_init(void);
 
@@ -19,8 +22,5 @@ void odometer_periodic_save(void);
 // Immediately commit the current odometer value to NVS.
 void odometer_force_save(void);
 
-// Raw total distance in meters.
+// Total distance in metres. Convert only for display (speedo.c, odo_set.c).
 uint64_t odometer_get_meters(void);
-
-// Total distance converted to miles for display.
-int odometer_get_miles(void);

@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#include "../lvgl.h"
+#include "lvgl.h"
 
 #include "ui_helpers.h"
 #include "ui_events.h"
@@ -43,9 +43,9 @@ LV_IMAGE_DECLARE(ui_img_thermometer_icon_dm_png);    // assets/thermometer-icon-
 LV_FONT_DECLARE(ui_font_DIN_1451_Mittelschrift_);
 LV_FONT_DECLARE(ui_font_DIN_1451__96);
 LV_FONT_DECLARE(ui_font_DSGE7_Classic_140);
+LV_FONT_DECLARE(ui_font_DSGE7_Classic_24);
 LV_FONT_DECLARE(ui_font_DSGE7_Classic_48);
 LV_FONT_DECLARE(ui_font_DSGE7_Classic_80);
-LV_FONT_DECLARE(ui_font_DSGE7_Classic_24);
 
 // UI INIT
 void ui_init(void);

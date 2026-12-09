@@ -1,6 +1,5 @@
 #include "speedo.h"
 #include "gauge_ui.h"
-#include "build_config.h"
 #include "ui.h"
 #include "odometer/odometer.h"
 #include "display_units.h"
@@ -36,7 +35,6 @@ static const char *TAG_ODOMETER = "ODOMETER";
 //------------------------------------------------------//
 
 #define KMH_PER_MPH       1.609344f
-#define METERS_PER_MILE   1609.344
 
 // LVGL animation exec callback: applies the current animated angle to the needle.
 static void speedo_needle_angle_anim_cb(void *obj, int32_t angle) {
@@ -132,9 +130,7 @@ static void update_odo_if_needed(lv_obj_t *label, int digit) {
     char new_value[2] = { (char)('0' + digit), '\0' };
     const char *old_text = lv_label_get_text(label);
     if (strcmp(old_text, new_value) != 0) {
-        #if ENABLE_LOGS
-            LOG_NOISY(TAG_ODOMETER, "old_text=%s new_value=%s", old_text, new_value);
-        #endif
+        LOG_NOISY(TAG_ODOMETER, "old_text=%s new_value=%s", old_text, new_value);
         lv_label_set_text(label, new_value);
     }
 }
@@ -149,9 +145,7 @@ void update_odometer(uint64_t meters) {
     last_shown = shown;
     last_km = km;
 
-    #if ENABLE_LOGS
-        LOG_NOISY(TAG_ODOMETER, "%s=%d", km ? "km" : "miles", shown);
-    #endif
+    LOG_NOISY(TAG_ODOMETER, "%s=%d", km ? "km" : "miles", shown);
     // Each of the 6 labels shows one digit, hundred-thousands down to units.
     lv_obj_t *odo_labels[6] = {
         ui_Odometer1, ui_Odometer2, ui_Odometer3, ui_Odometer4, ui_Odometer5, ui_Odometer6

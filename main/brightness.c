@@ -1,6 +1,5 @@
 #include "brightness.h"
 #include "ui_state.h"
-#include "build_config.h"
 #include "ui.h"
 #include "driver/gpio.h"
 #include "esp_timer.h"
@@ -24,7 +23,7 @@ static const char *TAG_BRIGHTNESS = "BRIGHTNESS";
 #define UI_STATE_KEY_DAY_PCT   "day_pct"
 #define UI_STATE_KEY_NIGHT_PCT "night_pct"
 
-// Runtime values, adjustable via ui_Daytime/ui_Nightime sliders (Settings
+// Runtime values, adjustable via ui_Daytime/ui_Nightime sliders (Settings2
 // screen) and persisted to NVS - see brightness_prefs_load(). The #defines
 // above are just the fallback used until a saved value exists.
 static uint8_t g_brightness_day_pct = BRIGHTNESS_DAY_PCT;
@@ -90,9 +89,7 @@ void update_brightness(void) {
         s_ramp_to_pct = s_headlights_on ? g_brightness_night_pct : g_brightness_day_pct;
         ramp_start_ms = now_ms;
         current_pct = s_ramp_from_pct;
-        #if ENABLE_LOGS
-            ESP_LOGI(TAG_BRIGHTNESS, "headlights_on=%d -> ramping %d%% to %d%%", s_headlights_on, s_ramp_from_pct, s_ramp_to_pct);
-        #endif
+        ESP_LOGI(TAG_BRIGHTNESS, "headlights_on=%d -> ramping %d%% to %d%%", s_headlights_on, s_ramp_from_pct, s_ramp_to_pct);
     }
 
     if (current_pct != last_applied_pct) {
@@ -146,9 +143,7 @@ static void brightness_slider_released_cb(lv_event_t *e) {
     brightness_slider_ctx_t *ctx = (brightness_slider_ctx_t *)lv_event_get_user_data(e);
     nvs_set_u8(ui_state_get_handle(), ctx->nvs_key, *ctx->pct_var);
     nvs_commit(ui_state_get_handle());
-    #if ENABLE_LOGS
-        ESP_LOGI(TAG_BRIGHTNESS, "%s -> %d%% (saved)", ctx->nvs_key, *ctx->pct_var);
-    #endif
+    ESP_LOGI(TAG_BRIGHTNESS, "%s -> %d%% (saved)", ctx->nvs_key, *ctx->pct_var);
 }
 
 void brightness_ui_init(void) {

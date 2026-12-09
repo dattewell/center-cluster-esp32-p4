@@ -19,7 +19,6 @@
 #include "odo_set.h"
 #include "display_units.h"
 
-#define METERS_PER_MILE  1609.344
 #define MAX_DIGITS       6        // 999999 - the odometer rolls over at 1,000,000 miles
 
 static bool s_entering;           // CLR pressed: digits are being typed

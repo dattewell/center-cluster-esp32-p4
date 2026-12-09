@@ -6,17 +6,12 @@
 #define RPM_PULSES_PER_REV   2      // 4-cyl, 4-stroke: cylinders / 2
 #define RPM_SAMPLE_MS        50     // how often a fresh RPM figure is published for the display
 
-// RPM dial angle range, calibrated against the dial artwork. Max value also
-// shared with demo.c's synthetic sweep.
+// RPM dial angle range, calibrated against the dial artwork. The max RPM is
+// also the top of demo.c's synthetic sweep.
 #define RPM_NEEDLE_ANGLE_0RPM     (-1300)
 #define RPM_NEEDLE_ANGLE_MAX_RPM  (1300)
 #define RPM_DIAL_MAX_RPM          6000
 //----------------------------------------------------------------------------------//
-
-// Water temp gauge angle range, calibrated against the dial artwork. Min/max
-// values also shared with demo.c's synthetic sweep.
-#define TEMP_GAUGE_MIN_VALUE     40.0f
-#define TEMP_GAUGE_MAX_VALUE     120.0f
 
 // One-time ADC1 unit + calibration-scheme init. Call once from app_main(),
 // before rpm_init()/adc_task().

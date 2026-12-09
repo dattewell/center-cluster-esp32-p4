@@ -33,8 +33,6 @@
 // if power is cut without warning.
 #define SAVE_INTERVAL_M 100
 
-#define METERS_PER_MILE 1609.344
-
 // Like the original mechanical odometer, the total rolls over to 0 at
 // 1,000,000 miles (the speedo shows 6 digits).
 #define ODO_ROLLOVER_M  1609344000ULL   // 1,000,000 miles in metres
@@ -276,8 +274,3 @@ uint64_t odometer_get_meters(void)
     return meters;
 }
 
-int odometer_get_miles(void)
-{
-    // +0.5 rounds to the nearest whole mile.
-    return (int)(odometer_get_meters() / METERS_PER_MILE + 0.5);
-}

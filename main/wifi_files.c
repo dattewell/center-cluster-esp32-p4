@@ -26,6 +26,7 @@
 #include "lvgl.h"
 #include "ui.h"
 #include "wifi_files.h"
+#include "build_config.h"
 
 static const char *TAG = "wifi_files";
 
@@ -41,9 +42,9 @@ static bool s_wifi_ready;          // esp_wifi_init() done (only ever once)
 
 //------------------------------ web pages ------------------------------//
 
-// The card's files, newest first. The dash's clock is never set, so file
-// dates on the card are meaningless; "newest" comes from the sequence number
-// in the name instead (dashrpm_debug_0042.log, coredump_0003.elf). Files are
+// The card's files, newest first. File dates on the card can't be trusted
+// (the clock is only set once GPS has the time, and log files are opened at
+// boot before that), so "newest" comes from the sequence number in the name (dashrpm_debug_0042.log, coredump_0003.elf). Files are
 // grouped by the part of the name before the number, so each kind is sorted
 // - and trimmed by "keep newest" - on its own.
 #define MAX_LISTED_FILES  512
@@ -329,5 +330,5 @@ void wifi_files_ui_init(void) {
     lv_obj_add_event_cb(ui_WifiSwitch, switch_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
     s_requests = xQueueCreate(4, sizeof(bool));
-    xTaskCreate(wifi_task, "wifi_files", 4096, NULL, 2, NULL);
+    xTaskCreatePinnedToCore(wifi_task, "wifi_files", 4096, NULL, 2, NULL, CORE_SENSORS);
 }

@@ -1,4 +1,5 @@
 #include "voice_alert.h"
+#include "build_config.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
 #include "esp_log.h"
@@ -80,8 +81,8 @@ void voice_alert_init(void) {
         ESP_LOGE(TAG, "Speaker init failed - spoken warnings are disabled");
         return;
     }
-    // Core 1, with the other background tasks; one step below the sensors.
-    xTaskCreatePinnedToCore(voice_task, "voice_task", 4096, NULL, 4, &s_task, 1);
+    // With the other background tasks; one priority step below the sensors.
+    xTaskCreatePinnedToCore(voice_task, "voice_task", 4096, NULL, 4, &s_task, CORE_SENSORS);
 }
 
 void voice_alert_coolant_update(float coolant_c) {

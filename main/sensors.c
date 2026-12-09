@@ -3,7 +3,6 @@
 #include "gauge_ui.h"
 #include "afr.h"
 #include "voice_alert.h"
-#include "build_config.h"
 #include "ui.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_adc/adc_cali.h"
@@ -91,9 +90,7 @@ void adc_global_init(void) {
     };
     ESP_ERROR_CHECK(adc_cali_create_scheme_curve_fitting(&cali_config, &g_adc1_cali_handle));
 
-    #if ENABLE_LOGS
-        ESP_LOGI(TAG_ADC, "ADC Global Init Complete");
-    #endif
+    ESP_LOGI(TAG_ADC, "ADC Global Init Complete");
 }
 
 // Averages `samples` raw ADC reads, then converts the average to a calibrated
@@ -113,14 +110,13 @@ static int sample_avg_adc1_mv(adc_channel_t adc_channel, int samples) {
     return millivolts;
 }
 
-// The "TEMP DIAGNOSTIC" RPM logs below print at most once per this period.
-#define RPM_DIAG_LOG_PERIOD_MS 1000
+// The RPM log line prints at most once per this period.
+#define RPM_LOG_PERIOD_MS 1000
 
-// Returns true at most once per RPM_DIAG_LOG_PERIOD_MS. Each log site keeps
-// its own *last_ms, so the sites don't affect each other.
-static bool rpm_diag_log_due(int64_t *last_ms) {
+// Returns true at most once per RPM_LOG_PERIOD_MS.
+static bool rpm_log_due(int64_t *last_ms) {
     int64_t now_ms = esp_timer_get_time() / 1000;
-    if (now_ms - *last_ms < RPM_DIAG_LOG_PERIOD_MS) return false;
+    if (now_ms - *last_ms < RPM_LOG_PERIOD_MS) return false;
     *last_ms = now_ms;
     return true;
 }
@@ -181,8 +177,6 @@ static int      s_gap_count = 0;                  // how many entries of s_spark
 static int      s_next_gap_slot = 0;              // where the next gap will be stored
 static uint32_t s_median_gap_us = 0;              // middle value of the gaps held (0 = none yet)
 static uint32_t s_blank_us = RPM_BLANK_US;        // current ignore-window after a spark
-static uint32_t s_sparks_accepted = 0;            // running totals, for the diagnostic log only
-static uint32_t s_edges_blanked = 0;
 
 // Returns the middle value (the median) of the gaps currently held. Call
 // with the lock held and at least one gap stored.
@@ -215,10 +209,9 @@ static void IRAM_ATTR rpm_spark_isr(void *arg) {
     int64_t gap_us = now_us - s_last_spark_us;
     bool first_spark = (s_last_spark_us == 0);
 
-    if (!first_spark && gap_us < s_blank_us) {
-        // Too soon after the last spark: coil ringing, not a real spark.
-        s_edges_blanked++;
-    } else {
+    // An edge too soon after the last spark is coil ringing, not a real
+    // spark, and is ignored.
+    if (first_spark || gap_us >= s_blank_us) {
         if (first_spark || gap_us > RPM_TIMEOUT_US) {
             // Engine was stopped: old gaps are meaningless, start afresh.
             s_gap_count = 0;
@@ -238,7 +231,6 @@ static void IRAM_ATTR rpm_spark_isr(void *arg) {
             s_blank_us = (blank_us > RPM_BLANK_US) ? blank_us : RPM_BLANK_US;
         }
         s_last_spark_us = now_us;
-        s_sparks_accepted++;
     }
     portEXIT_CRITICAL_ISR(&s_rpm_lock);
 }
@@ -279,20 +271,7 @@ static int rpm_read(void) {
     int gap_count = s_gap_count;
     int64_t last_spark_us = s_last_spark_us;
     uint32_t median_gap_us = s_median_gap_us;
-    uint32_t sparks_accepted = s_sparks_accepted;
-    uint32_t edges_blanked = s_edges_blanked;
     portEXIT_CRITICAL(&s_rpm_lock);
-
-    // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed working.
-    // Prints once a second regardless of value. "sparks" should climb by
-    // about RPM/30 each second while the engine runs; if it never moves,
-    // that's a hardware-side signal problem (GPIO47 never toggling), not a
-    // firmware one. "blanked" counts edges ignored as coil ringing.
-    static int64_t last_diag_ms = 0;
-    if (rpm_diag_log_due(&last_diag_ms)) {
-        LOG_NOISY("RPM_RAW", "sparks=%lu blanked=%lu gaps_held=%d",
-                 (unsigned long)sparks_accepted, (unsigned long)edges_blanked, gap_count);
-    }
 
     bool engine_stopped = (last_spark_us == 0)
         || (esp_timer_get_time() - last_spark_us > RPM_TIMEOUT_US);
@@ -321,8 +300,11 @@ static float resistance_to_C(float R) {
 
 // Reads the coolant temperature once and publishes it for the display.
 static void sample_coolant_temp(void) {
-    // Smoothed temperature, kept between calls. Negative means "no reading yet".
-    static float water_filtered = -1;
+    // Smoothed temperature, kept between calls. A separate flag marks "no
+    // reading yet": a real temperature can be below 0 C, so no value of
+    // water_filtered itself can mean that.
+    static float water_filtered = 0.0f;
+    static bool have_reading = false;
 
     int mv_water = sample_avg_adc1_mv(WATER_TEMP_ADC_CHANNEL, FILTER_SAMPLES_DEFAULT);
     float R_water = read_temp_resistance(mv_water);
@@ -334,7 +316,10 @@ static void sample_coolant_temp(void) {
 
     float water_new = resistance_to_C(R_water);
 
-    if (water_filtered < 0) water_filtered = water_new;
+    if (!have_reading) {
+        water_filtered = water_new;
+        have_reading = true;
+    }
 
     // Smoothing: each new sample only moves the shown value 5% of the way,
     // so the needle glides instead of twitching.
@@ -348,32 +333,20 @@ static void sample_coolant_temp(void) {
     // never sets off a spoken warning.
     voice_alert_coolant_update(water_filtered);
 
-    #if ENABLE_LOGS
-        // Log only when the whole-degree value changes.
-        static int last_logged_water_temp_c = INT32_MIN;
-        int water_temp_c_int = (int)water_filtered;
-        if (water_temp_c_int != last_logged_water_temp_c) {
-            last_logged_water_temp_c = water_temp_c_int;
-            LOG_NOISY(TAG_TEMP, "Water: %.1fC", water_filtered);
-            //ESP_LOGI(TAG_TEMP, "mv_water=%d R_water=%.1f", mv_water, R_water);
-        }
-    #endif
+    // Log only when the whole-degree value changes.
+    static int last_logged_water_temp_c = INT32_MIN;
+    int water_temp_c_int = (int)water_filtered;
+    if (water_temp_c_int != last_logged_water_temp_c) {
+        last_logged_water_temp_c = water_temp_c_int;
+        LOG_NOISY(TAG_TEMP, "Water: %.1fC", water_filtered);
+        //ESP_LOGI(TAG_TEMP, "mv_water=%d R_water=%.1f", mv_water, R_water);
+    }
 }
 
 // Reads the RPM once, publishes it for the display, and lets the AFR heater
 // logic see it (the heater only switches on once the engine is running).
 static void sample_rpm(void) {
     int rpm = rpm_read();
-    // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed
-    // working. Printed once a second (unlike the dedup'd rpm= log below,
-    // which only prints on change and so would print exactly once
-    // if rpm is stuck at 0) - confirms each second whether demo mode
-    // is gating the write to the shared gauge data (it shouldn't be,
-    // if you're seeing real 0 on the dash and not a demo sweep).
-    static int64_t last_diag_ms = 0;
-    if (rpm_diag_log_due(&last_diag_ms)) {
-        LOG_NOISY("RPM_RAW", "computed_rpm=%d g_demo_mode=%d", rpm, (int)g_demo_mode);
-    }
     if (!g_demo_mode) {
         // Rounded to the nearest RPM_DISPLAY_STEP for the screen.
         int rpm_shown = ((rpm + RPM_DISPLAY_STEP / 2) / RPM_DISPLAY_STEP) * RPM_DISPLAY_STEP;
@@ -381,15 +354,13 @@ static void sample_rpm(void) {
     }
     // Always given the REAL rpm, even in demo mode: this controls a real heater.
     update_afr_power_gate(rpm);
-    #if ENABLE_LOGS
-        // Log when the value changes, but no more than once a second.
-        static int last_logged_rpm = INT32_MIN;
-        static int64_t last_rpm_log_ms = 0;
-        if (rpm != last_logged_rpm && rpm_diag_log_due(&last_rpm_log_ms)) {
-            last_logged_rpm = rpm;
-            LOG_NOISY(TAG_RPM, "rpm=%d", rpm);
-        }
-    #endif
+    // Log when the value changes, but no more than once a second.
+    static int last_logged_rpm = INT32_MIN;
+    static int64_t last_rpm_log_ms = 0;
+    if (rpm != last_logged_rpm && rpm_log_due(&last_rpm_log_ms)) {
+        last_logged_rpm = rpm;
+        LOG_NOISY(TAG_RPM, "rpm=%d", rpm);
+    }
 }
 
 // Background task: measures coolant temperature and RPM, each on its own
@@ -500,9 +471,7 @@ void update_water_temp(float new_value, bool valid) {
     char buf[12];
     snprintf(buf, sizeof(buf), "%.0f", new_value);
     if (set_label_if_changed(ui_TempV2, buf)) {
-        #if ENABLE_LOGS
-            LOG_NOISY("TEMP", "value=%.0f", new_value);
-        #endif
+        LOG_NOISY("TEMP", "value=%.0f", new_value);
     }
 }
 
@@ -513,18 +482,6 @@ void update_rpm(int rpm) {
         (int32_t)rpm * (RPM_NEEDLE_ANGLE_MAX_RPM - RPM_NEEDLE_ANGLE_0RPM) / RPM_DIAL_MAX_RPM;
     if (angle < RPM_NEEDLE_ANGLE_0RPM)    angle = RPM_NEEDLE_ANGLE_0RPM;
     if (angle > RPM_NEEDLE_ANGLE_MAX_RPM) angle = RPM_NEEDLE_ANGLE_MAX_RPM;
-
-    // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed working.
-    // Runs on the display side (gauge_timer, taskLVGL/core0) rather than
-    // adc_task (core1) - confirms the value actually crosses the core
-    // boundary intact, and that ui_RpmD is still the widget type
-    // set_needle_rotation() expects (in case a SquareLine re-export changed
-    // it again since the last fix).
-    static int64_t last_diag_ms = 0;
-    if (rpm_diag_log_due(&last_diag_ms)) {
-        LOG_NOISY("RPM_RAW", "update_rpm received=%d angle=%d is_image=%d",
-                 rpm, (int)angle, (int)lv_obj_check_type(ui_RpmD, &lv_image_class));
-    }
 
     if (angle != last_angle) {
         set_needle_rotation(ui_RpmD, (int16_t)angle);

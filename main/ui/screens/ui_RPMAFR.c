@@ -91,6 +91,8 @@ void ui_RPMAFR_screen_init(void)
     lv_image_set_src(ui_TachScaleHigh, &ui_img_tach_scale_800_high_png);
     lv_obj_set_width(ui_TachScaleHigh, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_TachScaleHigh, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_TachScaleHigh, 247);
+    lv_obj_set_y(ui_TachScaleHigh, 57);
     lv_obj_set_align(ui_TachScaleHigh, LV_ALIGN_CENTER);
     lv_obj_set_clickable(ui_TachScaleHigh, true);
     lv_obj_set_scrollable(ui_TachScaleHigh, false);

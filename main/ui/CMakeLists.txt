@@ -20,8 +20,8 @@ SET(SOURCES screens/ui_BootScreen.c
     fonts/ui_font_DIN_1451_Mittelschrift_.c
     fonts/ui_font_DIN_1451__96.c
     fonts/ui_font_DSGE7_Classic_140.c
+    fonts/ui_font_DSGE7_Classic_24.c
     fonts/ui_font_DSGE7_Classic_48.c
-    fonts/ui_font_DSGE7_Classic_80.c
-    fonts/ui_font_DSGE7_Classic_24.c)
+    fonts/ui_font_DSGE7_Classic_80.c)
 
 add_library(ui ${SOURCES})

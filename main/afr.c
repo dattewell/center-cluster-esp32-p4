@@ -1,7 +1,6 @@
 #include "afr.h"
 #include "shared_state.h"
 #include "gauge_ui.h"
-#include "build_config.h"
 #include "ui.h"
 #include "driver/gpio.h"
 #include "driver/uart.h"
@@ -122,9 +121,7 @@ static void set_afr_widgets_visible(bool visible) {
     lv_obj_set_hidden(ui_AfrV2, !visible);
     lv_obj_set_hidden(ui_AFRStatus, !visible);
     lv_obj_set_hidden(ui_AFRLabel, !visible);
-    #if ENABLE_LOGS
-        ESP_LOGI(TAG_AFR, "AFR link %s", visible ? "up - showing AFR" : "down - hiding AFR");
-    #endif
+    ESP_LOGI(TAG_AFR, "AFR link %s", visible ? "up - showing AFR" : "down - hiding AFR");
 }
 //--------------------------------------------------------------------//
 
@@ -154,9 +151,7 @@ void update_afr(float new_value, afr_temp_state_t afr_state) {
     char buf[12];
     snprintf(buf, sizeof(buf), "%.1f", new_value);
     if (set_label_if_changed(ui_AfrV2, buf)) {
-        #if ENABLE_LOGS
-            LOG_NOISY("AFR", "value=%.1f", new_value);
-        #endif
+        LOG_NOISY("AFR", "value=%.1f", new_value);
     }
 
     lv_obj_set_hidden(ui_AFRDoT, false);
@@ -213,11 +208,9 @@ void update_afr_status(float temp_c, afr_temp_state_t state) {
     }
     if (!comms_ok) return;
 
-    #if ENABLE_LOGS
-        if (state != last_state) {
-            ESP_LOGI(TAG_AFR, "temp state %d -> %d (%.0fC)", last_state, state, temp_c);
-        }
-    #endif
+    if (state != last_state) {
+        ESP_LOGI(TAG_AFR, "temp state %d -> %d (%.0fC)", last_state, state, temp_c);
+    }
     last_state = state;
 
     update_afr_status_label(state, false);
@@ -241,9 +234,7 @@ void update_afr_power_gate(int rpm) {
                 gpio_set_level(AFR_DEN_GPIO, 0);
                 qualifying_since_ms = -1;
                 stopped_since_ms = -1;
-                #if ENABLE_LOGS
-                    ESP_LOGI(TAG_AFR, "Engine stopped - AFR sensor powered off");
-                #endif
+                ESP_LOGI(TAG_AFR, "Engine stopped - AFR sensor powered off");
             }
         } else {
             stopped_since_ms = -1;
@@ -260,9 +251,7 @@ void update_afr_power_gate(int rpm) {
             // current-sense output to be valid. Nothing reads GPIO21 yet,
             // but this keeps the pin in the state the spec requires.
             gpio_set_level(AFR_DEN_GPIO, 1);
-            #if ENABLE_LOGS
-                ESP_LOGI(TAG_AFR, "RPM sustained >= %d for %d ms - AFR sensor powered on", RPM_MIN_RUNNING, RPM_QUALIFY_MS);
-            #endif
+            ESP_LOGI(TAG_AFR, "RPM sustained >= %d for %d ms - AFR sensor powered on", RPM_MIN_RUNNING, RPM_QUALIFY_MS);
         }
     } else {
         qualifying_since_ms = -1;
@@ -322,27 +311,21 @@ static void afr_parse_definitions(const char *text) {
         if (!found_afr && (afr_stristr(line, "A/F") || afr_stristr(line, "AFR"))) {
             afr_field_index = atoi(line);
             found_afr = true;
-            #if ENABLE_LOGS
-                ESP_LOGI(TAG_AFR, "Discovered AFR field at index %d: %s", afr_field_index, line);
-            #endif
+            ESP_LOGI(TAG_AFR, "Discovered AFR field at index %d: %s", afr_field_index, line);
         } else if (!found_temp && afr_stristr(line, "LSU")) {
             afr_temp_field_index = atoi(line);
             found_temp = true;
-            #if ENABLE_LOGS
-                ESP_LOGI(TAG_AFR, "Discovered sensor temp field at index %d: %s", afr_temp_field_index, line);
-            #endif
+            ESP_LOGI(TAG_AFR, "Discovered sensor temp field at index %d: %s", afr_temp_field_index, line);
         }
         line = strtok_r(NULL, "\r\n", &saveptr);
     }
 
-    #if ENABLE_LOGS
-        if (!found_afr) {
-            ESP_LOGW(TAG_AFR, "GETDEFINITIONS didn't mention A/F or AFR - keeping default field index %d", afr_field_index);
-        }
-        if (!found_temp) {
-            ESP_LOGW(TAG_AFR, "GETDEFINITIONS didn't mention LSU temp - keeping default field index %d", afr_temp_field_index);
-        }
-    #endif
+    if (!found_afr) {
+        ESP_LOGW(TAG_AFR, "GETDEFINITIONS didn't mention A/F or AFR - keeping default field index %d", afr_field_index);
+    }
+    if (!found_temp) {
+        ESP_LOGW(TAG_AFR, "GETDEFINITIONS didn't mention LSU temp - keeping default field index %d", afr_temp_field_index);
+    }
 }
 
 typedef struct {
@@ -401,9 +384,7 @@ static int afr_send_command(const char *cmd, uint8_t *buf, size_t buf_size) {
 // Sends an AFR setup command and logs its reply under `tag`, if any.
 static void afr_send_and_log(const char *cmd, const char *tag, uint8_t *buf, size_t buf_size) {
     if (afr_send_command(cmd, buf, buf_size) > 0) {
-        #if ENABLE_LOGS
-            ESP_LOGI(TAG_AFR, "%s: %s", tag, (char *)buf);
-        #endif
+        ESP_LOGI(TAG_AFR, "%s: %s", tag, (char *)buf);
     }
 }
 
@@ -425,14 +406,10 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     afr_send_and_log("SETSLOWHEAT3\r\n", "SETSLOWHEAT3", buf, buf_size);
 
     if (afr_send_command("GETDEFINITIONS\r\n", buf, buf_size) > 0) {
-        #if ENABLE_LOGS
-            ESP_LOGI(TAG_AFR, "GETDEFINITIONS: %s", (char *)buf);
-        #endif
+        ESP_LOGI(TAG_AFR, "GETDEFINITIONS: %s", (char *)buf);
         afr_parse_definitions((char *)buf);
     } else {
-        #if ENABLE_LOGS
-            ESP_LOGW(TAG_AFR, "No response to GETDEFINITIONS - keeping default field order");
-        #endif
+        ESP_LOGW(TAG_AFR, "No response to GETDEFINITIONS - keeping default field order");
     }
 }
 
@@ -452,13 +429,9 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
             gauge_data_set_afr_pair(reading.afr_valid, reading.afr,
                                      reading.temp_valid, reading.temp_c);
         }
-        #if ENABLE_LOGS
-            LOG_NOISY(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
-        #endif
+        LOG_NOISY(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
     } else {
-        #if ENABLE_LOGS
-            ESP_LOGW(TAG_AFR, "Unparsable G response: %s", (char *)buf);
-        #endif
+        ESP_LOGW(TAG_AFR, "Unparsable G response: %s", (char *)buf);
     }
 }
 
