@@ -35,13 +35,15 @@
 #define SAVE_INTERVAL_M 100
 
 // Like the original mechanical odometer, the total rolls over to 0 at
-// 1,000,000 miles (the speedo shows 6 digits).
-#define ODO_ROLLOVER_M  1609344000ULL   // 1,000,000 miles in metres
+// 1,000,000 in the unit shown (the speedo shows 6 digits): miles or km, per
+// Settings1 > Odometer (odometer_set_unit_km()).
+#define ODO_ROLLOVER_MILES_M  1609344000ULL   // 1,000,000 miles in metres
+#define ODO_ROLLOVER_KM_M     1000000000ULL   // 1,000,000 km in metres
 
 // Starting value used ONLY when flash holds no valid odometer record (a brand
 // new or erased module). Once a record has been saved, changing this number
 // has no effect - the saved value always wins.
-#define DEFAULT_ODOMETER_MILES 97018
+#define DEFAULT_ODOMETER_MILES 0
 
 static const char *TAG = "ODOMETER";
 
@@ -65,6 +67,7 @@ static SemaphoreHandle_t odo_mutex;
 
 static uint64_t total_meters = (uint64_t)(DEFAULT_ODOMETER_MILES * METERS_PER_MILE);
 static uint64_t last_saved_meters = 0;
+static uint64_t rollover_m = ODO_ROLLOVER_MILES_M;   // locked with odo_mutex
 static uint32_t current_version = 0;
 static bool next_save_goes_to_slot_a = true;
 
@@ -185,7 +188,7 @@ void odometer_add_meters(uint32_t meters)
 {
     lock();
     total_meters += meters;
-    if (total_meters >= ODO_ROLLOVER_M) total_meters -= ODO_ROLLOVER_M;
+    if (total_meters >= rollover_m) total_meters -= rollover_m;
     unlock();
 }
 
@@ -197,12 +200,33 @@ void odometer_set_meters(uint64_t meters)
 {
     lock();
     uint64_t was = total_meters;
-    total_meters = meters % ODO_ROLLOVER_M;
+    total_meters = meters % rollover_m;
     save_record();
     unlock();
     // W so it's in the log at every Debug Level.
     ESP_LOGW(TAG, "Odometer set by hand: %llu m (was %llu m)",
              (unsigned long long)meters, (unsigned long long)was);
+}
+
+/* ===============================
+   ROLLOVER UNIT (Settings1 > Odometer)
+   =============================== */
+
+void odometer_set_unit_km(bool km)
+{
+    lock();
+    rollover_m = km ? ODO_ROLLOVER_KM_M : ODO_ROLLOVER_MILES_M;
+    // Switching miles -> km with more than 1,000,000 km on the clock (only
+    // possible between 1,000,000 km and 1,000,000 miles) rolls it over now,
+    // as if it had been driven past 999,999 km.
+    if (total_meters >= rollover_m) {
+        uint64_t was = total_meters;
+        total_meters %= rollover_m;
+        save_record();
+        ESP_LOGW(TAG, "Odometer rolled over for km: %llu m -> %llu m",
+                 (unsigned long long)was, (unsigned long long)total_meters);
+    }
+    unlock();
 }
 
 /* ===============================

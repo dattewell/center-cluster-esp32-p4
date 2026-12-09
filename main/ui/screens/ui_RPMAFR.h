@@ -15,7 +15,6 @@ extern void ui_RPMAFR_screen_init(void);
 extern void ui_RPMAFR_screen_destroy(void);
 extern void ui_event_RPMAFR(lv_event_t * e);
 extern lv_obj_t * ui_RPMAFR;
-extern lv_obj_t * ui_Backround;
 extern lv_obj_t * ui_RpmD;
 extern lv_obj_t * ui_TachScaleLow;
 extern lv_obj_t * ui_TachScaleHigh;

@@ -5,6 +5,7 @@
 #include "lvgl.h"
 #include "ui.h"
 #include "ui_state.h"
+#include "odometer/odometer.h"
 #include "esp_log.h"
 
 static const char *TAG = "UNITS";
@@ -55,6 +56,7 @@ static void speed_changed_cb(lv_event_t *e) {
 void display_set_odo_km(bool km) {
     if (km == s_odo_km) return;
     s_odo_km = km;
+    odometer_set_unit_km(km);
     lv_dropdown_set_selected(ui_OdometerOption, km ? OPTION_METRIC : OPTION_IMPERIAL);
     save_option(NVS_KEY_ODO, km);
     ESP_LOGI(TAG, "Odometer units -> %s", km ? "km" : "miles");
@@ -67,6 +69,7 @@ static void odo_changed_cb(lv_event_t *e) {
 void display_units_init(void) {
     s_speed_kmh = load_option(NVS_KEY_SPEED);
     s_odo_km    = load_option(NVS_KEY_ODO);
+    odometer_set_unit_km(s_odo_km);   // rolls over at 1,000,000 of the unit shown
 
     // The dial images cover the whole screen. SquareLine has exported them
     // clickable with gesture bubbling off, which swallows every swipe before

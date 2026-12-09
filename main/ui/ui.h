@@ -34,7 +34,6 @@ LV_IMAGE_DECLARE(ui_img_bootscreen_png);    // assets/bootscreen.png
 LV_IMAGE_DECLARE(ui_img_gauge_background_png);    // assets/gauge_background.png
 LV_IMAGE_DECLARE(ui_img_gauge_backgroundkm_png);    // assets/gauge_backgroundkm.png
 LV_IMAGE_DECLARE(ui_img_gauge_needle_png);    // assets/gauge_needle.png
-LV_IMAGE_DECLARE(ui_img_tach_background_800_png);    // assets/tach_background_800.png
 LV_IMAGE_DECLARE(ui_img_tach_scale_800_low_png);    // assets/tach_scale_800_low.png
 LV_IMAGE_DECLARE(ui_img_tach_scale_800_high_png);    // assets/tach_scale_800_high.png
 LV_IMAGE_DECLARE(ui_img_thermometer_icon_dm_png);    // assets/thermometer-icon-DM.png

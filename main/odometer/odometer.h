@@ -13,8 +13,14 @@ void odometer_init(void);
 void odometer_add_meters(uint32_t meters);
 
 // Replace the total (e.g. from the Set Odo screen) and save it straight away.
-// Values of 1,000,000 miles or more roll over, as when driving.
+// Values of 1,000,000 or more (miles or km, see odometer_set_unit_km()) roll
+// over, as when driving.
 void odometer_set_meters(uint64_t meters);
+
+// Sets the rollover point: 1,000,000 km if true, 1,000,000 miles if false
+// (the default). Follows Settings1 > Odometer (display_units.c). A total
+// already past 1,000,000 km is rolled over and saved straight away.
+void odometer_set_unit_km(bool km);
 
 // Save only after the configured distance interval to limit flash wear.
 void odometer_periodic_save(void);

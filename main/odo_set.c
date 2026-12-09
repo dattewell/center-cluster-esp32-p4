@@ -19,7 +19,7 @@
 #include "odo_set.h"
 #include "display_units.h"
 
-#define MAX_DIGITS       6        // 999999 - the odometer rolls over at 1,000,000 miles
+#define MAX_DIGITS       6        // 999999 - the odometer rolls over at 1,000,000 miles or km
 
 static bool s_entering;           // CLR pressed: digits are being typed
 static char s_digits[MAX_DIGITS + 1];

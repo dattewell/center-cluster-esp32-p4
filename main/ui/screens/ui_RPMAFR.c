@@ -6,7 +6,6 @@
 #include "../ui.h"
 
 lv_obj_t * ui_RPMAFR = NULL;
-lv_obj_t * ui_Backround = NULL;
 lv_obj_t * ui_RpmD = NULL;
 lv_obj_t * ui_TachScaleLow = NULL;
 lv_obj_t * ui_TachScaleHigh = NULL;
@@ -54,15 +53,6 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_scrollable(ui_RPMAFR, false);
     lv_obj_set_style_bg_color(ui_RPMAFR, lv_color_hex(0x121212), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_RPMAFR, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-
-    ui_Backround = lv_image_create(ui_RPMAFR);
-    lv_image_set_src(ui_Backround, &ui_img_tach_background_800_png);
-    lv_obj_set_width(ui_Backround, LV_SIZE_CONTENT);   /// 1
-    lv_obj_set_height(ui_Backround, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_align(ui_Backround, LV_ALIGN_CENTER);
-    lv_obj_set_hidden(ui_Backround, true);
-    lv_obj_set_clickable(ui_Backround, true);
-    lv_obj_set_scrollable(ui_Backround, false);
 
     ui_RpmD = lv_obj_create(ui_RPMAFR);
     lv_obj_set_width(ui_RpmD, 20);
@@ -273,7 +263,6 @@ void ui_RPMAFR_screen_destroy(void)
 
     // NULL screen variables
     ui_RPMAFR = NULL;
-    ui_Backround = NULL;
     ui_RpmD = NULL;
     ui_TachScaleLow = NULL;
     ui_TachScaleHigh = NULL;
