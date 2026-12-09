@@ -62,8 +62,8 @@ static void screen_load_start_cb(lv_event_t *e) {
 
 void ui_offset_init(void) {
     lv_obj_t *screens[] = {
-        ui_BootScreen, ui_MainSpeedo, ui_OtherData, ui_RPMAFR, ui_Settings,
-        ui_SetOdo,
+        ui_BootScreen, ui_MainSpeedo, ui_RPMAFR, ui_SetOdo,
+        ui_Settings1, ui_Settings2, ui_Settings3,
     };
     for (size_t i = 0; i < sizeof(screens) / sizeof(screens[0]); i++) {
         offset_screen(screens[i]);

@@ -4,7 +4,8 @@
 
 typedef enum {
     UI_SCREEN_MAIN_SPEEDO = 0,
-    UI_SCREEN_OTHER_DATA  = 1,
+    // 1 was the removed OtherData screen; a stored 1 now falls back to
+    // MainSpeedo. Keep RPMAFR at 2 so existing NVS values stay valid.
     UI_SCREEN_RPMAFR      = 2,
 } ui_screen_id_t;
 
@@ -19,8 +20,8 @@ void ui_state_init(void);
 // into the same namespace rather than each opening their own handle.
 nvs_handle_t ui_state_get_handle(void);
 
-// Registers screen_loaded_cb() (persists which of the three swipeable
-// screens was last active) on all four screens.
+// Registers screen_loaded_cb() (persists which of the two gauge screens was
+// last active, logs every change) on the gauge and settings screens.
 void ui_state_wire_screen_events(void);
 
 // One-shot lv_timer callback: switches from BootScreen to whichever screen

@@ -31,9 +31,10 @@ void rpm_init(void);
 // gate from each fresh RPM sample.
 void adc_task(void *arg);
 
-// Refreshes the RPM label/needle from the latest sample.
+// Refreshes the RPM needle from the latest sample.
 void update_rpm(int rpm);
 
-// Refreshes the coolant temp label/needle, or blanks it while the sender
-// reads as disconnected.
+// Refreshes the coolant temp label (0 dp) and thermometer (column height,
+// position and colour band), or shows "--" and a grey, empty column while
+// the sender reads as disconnected.
 void update_water_temp(float new_value, bool valid);

@@ -3,27 +3,21 @@
 // LVGL version: 9.6
 // Project name: SquareLine_Project
 
-#ifndef UI_SETTINGS_H
-#define UI_SETTINGS_H
+#ifndef UI_SETTINGS3_H
+#define UI_SETTINGS3_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// SCREEN: ui_Settings
-extern void ui_Settings_screen_init(void);
-extern void ui_Settings_screen_destroy(void);
-extern void ui_event_Settings(lv_event_t * e);
-extern lv_obj_t * ui_Settings;
+// SCREEN: ui_Settings3
+extern void ui_Settings3_screen_init(void);
+extern void ui_Settings3_screen_destroy(void);
+extern void ui_event_Settings3(lv_event_t * e);
+extern lv_obj_t * ui_Settings3;
 extern void ui_event_DemoSwitch(lv_event_t * e);
 extern lv_obj_t * ui_DemoSwitch;
 extern lv_obj_t * ui_DemoLabel;
-extern lv_obj_t * ui_Daytime;
-extern lv_obj_t * ui_NightimeLabel;
-extern lv_obj_t * ui_Nightime;
-extern lv_obj_t * ui_DaytimeValue;
-extern lv_obj_t * ui_NightimeLabel1;
-extern lv_obj_t * ui_NightimeValue;
 extern lv_obj_t * ui_WifiLabel;
 extern void ui_event_WifiSwitch(lv_event_t * e);
 extern lv_obj_t * ui_WifiSwitch;
@@ -32,9 +26,6 @@ extern lv_obj_t * ui_DebugLabel;
 extern lv_obj_t * ui_DebugLevel;
 extern lv_obj_t * ui_TZlabel;
 extern lv_obj_t * ui_TimeZone;
-extern lv_obj_t * ui_OdoButton;
-extern lv_obj_t * ui_OdoLabel;
-extern lv_obj_t * ui_Arc1;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

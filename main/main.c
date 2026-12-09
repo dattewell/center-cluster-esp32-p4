@@ -27,6 +27,7 @@
 #include "demo.h"
 #include "ui_state.h"
 #include "ui_offset.h"
+#include "display_units.h"
 #include "wifi_files.h"
 #include "debug_level.h"
 #include "timezone.h"
@@ -103,7 +104,7 @@ static void uart_init(uart_port_t uart_num, int txPin, int rxPin, int bufSize, i
 // the sensor tasks keep the shared data up to date, and this copies one
 // consistent snapshot of it onto the screen.
 void gauge_timer(lv_timer_t * t) {
-    update_odometer(odometer_get_miles());
+    update_odometer(odometer_get_meters());
 
     // Dims the backlight when the headlights are on.
     update_brightness();
@@ -265,6 +266,7 @@ static void build_ui(void) {
     wifi_files_ui_init();   // Settings > Wi-Fi switch
     timezone_init();        // Settings > Time Zone (needs ui_state)
     odo_set_init();         // Settings > OdoButton + Set Odo screen
+    display_units_init();   // Settings > Speed / Odometer units (needs ui_state)
     ui_state_wire_screen_events();
     demo_ui_wire_events();
 

@@ -323,7 +323,7 @@ static void switch_changed_cb(lv_event_t *e) {
 }
 
 // The switch (ui_WifiSwitch) and status line (ui_WifiStatus) are designed in
-// SquareLine on the Settings screen; this only wires them up.
+// SquareLine on the Settings3 screen; this only wires them up.
 void wifi_files_ui_init(void) {
     lv_label_set_text(ui_WifiStatus, "");
     lv_obj_add_event_cb(ui_WifiSwitch, switch_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);

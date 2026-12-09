@@ -2,8 +2,8 @@
 // odometer by hand. Opened from Settings > OdoButton.
 //
 //   - lblNewOdo shows the current odometer when the screen opens.
-//   - Miles / KMs choose the units shown and typed (this screen only - the
-//     speedo's own odometer stays in miles).
+//   - Miles / KMs choose the units shown and typed. They start on, and
+//     change, the system Settings1 > Odometer unit (display_units.h).
 //   - Digits only work after CLR has been pressed. Up to 6 digits.
 //   - SET saves the typed number (if any digits were typed) and goes back to
 //     Settings. With nothing typed it just goes back, odometer unchanged - so
@@ -17,11 +17,11 @@
 #include "ui_helpers.h"
 #include "odometer/odometer.h"
 #include "odo_set.h"
+#include "display_units.h"
 
 #define METERS_PER_MILE  1609.344
 #define MAX_DIGITS       6        // 999999 - the odometer rolls over at 1,000,000 miles
 
-static bool s_km;                 // units on this screen: false = miles
 static bool s_entering;           // CLR pressed: digits are being typed
 static char s_digits[MAX_DIGITS + 1];
 
@@ -35,14 +35,14 @@ static void refresh(void) {
         snprintf(text, sizeof(text), "%s", s_digits[0] ? s_digits : "-");
     } else {
         double m = (double)odometer_get_meters();
-        long shown = (long)(m / (s_km ? 1000.0 : METERS_PER_MILE) + 0.5);
+        long shown = (long)(m / (display_odo_km() ? 1000.0 : METERS_PER_MILE) + 0.5);
         snprintf(text, sizeof(text), "%ld", shown);
     }
     lv_label_set_text(ui_lblNewOdo, text);
 
     // Highlight the selected unit button.
-    if (s_km) { lv_obj_add_state(ui_btbKMs, LV_STATE_CHECKED);    lv_obj_remove_state(ui_btnMiles, LV_STATE_CHECKED); }
-    else      { lv_obj_add_state(ui_btnMiles, LV_STATE_CHECKED);  lv_obj_remove_state(ui_btbKMs, LV_STATE_CHECKED); }
+    if (display_odo_km()) { lv_obj_add_state(ui_btbKMs, LV_STATE_CHECKED);    lv_obj_remove_state(ui_btnMiles, LV_STATE_CHECKED); }
+    else                  { lv_obj_add_state(ui_btnMiles, LV_STATE_CHECKED);  lv_obj_remove_state(ui_btbKMs, LV_STATE_CHECKED); }
 }
 
 // Every time the screen opens: show the current odometer, nothing typed.
@@ -68,18 +68,18 @@ static void clear_cb(lv_event_t *e) {
 }
 
 static void units_cb(lv_event_t *e) {
-    s_km = (bool)(intptr_t)lv_event_get_user_data(e);
+    display_set_odo_km((bool)(intptr_t)lv_event_get_user_data(e));
     refresh();   // typed digits keep their number; they're now read in the new units
 }
 
 static void set_cb(lv_event_t *e) {
     if (s_entering && s_digits[0] != '\0') {
         double value = (double)strtoul(s_digits, NULL, 10);
-        odometer_set_meters((uint64_t)(value * (s_km ? 1000.0 : METERS_PER_MILE) + 0.5));
+        odometer_set_meters((uint64_t)(value * (display_odo_km() ? 1000.0 : METERS_PER_MILE) + 0.5));
     }
     s_entering = false;
     s_digits[0] = '\0';
-    _ui_screen_change(&ui_Settings, LV_SCREEN_LOAD_ANIM_FADE_ON, 300, 0, &ui_Settings_screen_init);
+    _ui_screen_change(&ui_Settings1, LV_SCREEN_LOAD_ANIM_FADE_ON, 300, 0, &ui_Settings1_screen_init);
 }
 
 static void open_cb(lv_event_t *e) {

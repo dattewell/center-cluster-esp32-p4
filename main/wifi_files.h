@@ -13,6 +13,6 @@
 #define WIFI_FILES_SSID      "MMdash"
 #define WIFI_FILES_PASSWORD  "dashrpm1"   // WPA2: at least 8 characters
 
-// Wires up the Settings screen's Wi-Fi switch and status line (ui_WifiSwitch,
+// Wires up the Settings3 screen's Wi-Fi switch and status line (ui_WifiSwitch,
 // ui_WifiStatus, made in SquareLine). Call with the LVGL lock held, after ui_init().
 void wifi_files_ui_init(void);

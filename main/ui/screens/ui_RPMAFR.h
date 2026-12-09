@@ -20,12 +20,15 @@ extern lv_obj_t * ui_RpmD;
 extern lv_obj_t * ui_Backround1;
 extern lv_obj_t * ui_AfrV2;
 extern lv_obj_t * ui_SpeedV2;
-extern lv_obj_t * ui_RpmV;
 extern lv_obj_t * ui_TimeV2;
 extern lv_obj_t * ui_AFRStatus;
 extern lv_obj_t * ui_SpeedType;
 extern lv_obj_t * ui_AFRLabel;
 extern lv_obj_t * ui_AFRDoT;
+extern lv_obj_t * ui_TempOulineDM;
+extern lv_obj_t * ui_TempV2;
+extern lv_obj_t * ui_Temp1;
+extern lv_obj_t * ui_Temp2;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

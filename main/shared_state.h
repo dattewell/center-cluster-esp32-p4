@@ -30,7 +30,7 @@ void gauge_data_set_all(const gauge_data_t *data);
 // GPIO state, driven only by real RPM, regardless of what's on screen.
 extern volatile bool g_afr_enabled;
 
-// Runtime demo-mode toggle (ui_DemoSwitch on the Settings screen, wired via
+// Runtime demo-mode toggle (ui_DemoSwitch on the Settings3 screen, wired via
 // demo_switch_value_changed_cb() in demo.c). Always starts false -
 // deliberately not persisted to NVS, so a power cycle never leaves the dash
 // stuck showing synthetic swept values instead of real sensor data.

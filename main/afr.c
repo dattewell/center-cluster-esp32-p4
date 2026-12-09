@@ -21,7 +21,6 @@ static const char *TAG_AFR = "AFR_SENSOR";
 #define AFR_TEMP_OPERATING_C   730.0f
 #define AFR_TEMP_WARNING_HOT_C 820.0f
 #define AFR_TEMP_TOO_HOT_C     900.0f
-#define AFR_ALARM_BLINK_MS     500
 
 #define AFR_STATUS_COLOR_GOOD    0x14A604
 #define AFR_STATUS_COLOR_BAD     0xF80303
@@ -56,9 +55,6 @@ static uint32_t afr_temp_state_color(afr_temp_state_t state) {
     }
 }
 
-#define AFR_NEEDLE_ANGLE_MIN   860
-#define AFR_NEEDLE_ANGLE_MAX   1650
-
 // Mixture-quality bands for ui_AFRDoT (green/orange/red indicator dot) -
 // distinct from the AFR_TEMP_* constants above, which classify the LSU
 // sensor's own heater temperature, not the AFR reading itself. Centered on
@@ -92,40 +88,34 @@ static uint32_t afr_quality_color(afr_quality_t q) {
 }
 
 void update_afr(float new_value, afr_temp_state_t afr_state) {
-    // Tracks the dot's own last-applied color separately from
-    // update_gauge_channel()'s value-label dedup, since AFR_QUALITY_* is a
-    // different concern (mixture quality) computed from the same value -
-    // avoids calling lv_obj_set_style_bg_color() every 10ms tick when the
-    // band hasn't actually changed.
+    // Tracks the dot's own last-applied color separately from the value
+    // label's text dedup, since AFR_QUALITY_* is a different concern (mixture
+    // quality) computed from the same value - avoids calling
+    // lv_obj_set_style_bg_color() every 10ms tick when the band hasn't
+    // actually changed.
     static int last_quality = -1;
 
     if (!afr_should_display_enabled()) {
-        if (strcmp(lv_label_get_text(ui_AfrV), "--") != 0) {
-            lv_label_set_text(ui_AfrV, "--");
-            lv_label_set_text(ui_AfrV2, "--");
-        }
-        lv_obj_set_hidden(ui_AfrD, true);
+        set_label_if_changed(ui_AfrV2, "--");
         lv_obj_set_hidden(ui_AFRDoT, true);
         last_quality = -1;
         return;
     }
 
     if (afr_state != AFR_TEMP_STATE_OPERATING && afr_state != AFR_TEMP_STATE_WARNING_HOT) {
-        if (strcmp(lv_label_get_text(ui_AfrV), "") != 0) {
-            lv_label_set_text(ui_AfrV, "");
-            lv_label_set_text(ui_AfrV2, "");
-        }
-        lv_obj_set_hidden(ui_AfrD, true);
+        set_label_if_changed(ui_AfrV2, "");
         lv_obj_set_hidden(ui_AFRDoT, true);
         last_quality = -1;
         return;
     }
 
-    lv_obj_set_hidden(ui_AfrD, false);
-    int16_t afr_angle = (int16_t)((new_value - AFR_GAUGE_MIN_VALUE) * (AFR_NEEDLE_ANGLE_MAX - AFR_NEEDLE_ANGLE_MIN)
-        / (AFR_GAUGE_MAX_VALUE - AFR_GAUGE_MIN_VALUE) + AFR_NEEDLE_ANGLE_MIN);
-    gauge_channel_t ch = { .value_label = ui_AfrV, .mirror_label = ui_AfrV2, .needle = ui_AfrD, .log_tag = "AFR", .angle_min = AFR_NEEDLE_ANGLE_MIN, .angle_max = AFR_NEEDLE_ANGLE_MAX, .decimals = 1 };
-    update_gauge_channel(&ch, new_value, afr_angle);
+    char buf[12];
+    snprintf(buf, sizeof(buf), "%.1f", new_value);
+    if (set_label_if_changed(ui_AfrV2, buf)) {
+        #if ENABLE_LOGS
+            LOG_NOISY("AFR", "value=%.1f", new_value);
+        #endif
+    }
 
     lv_obj_set_hidden(ui_AFRDoT, false);
     afr_quality_t quality = afr_classify_quality(new_value);
@@ -135,57 +125,10 @@ void update_afr(float new_value, afr_temp_state_t afr_state) {
     }
 }
 
-// ui_AFRStatusBad: "Cold"/"Heating" (red) below the rated range, blinking
-// "Too Hot" (red) above it, blank in between (Operating/Warning Hot) or when
-// force_blank is set (AFR sensor just went from enabled to disabled). Keeps
-// its own blink timing as local statics - update_afr_status() below doesn't
-// need to know this widget blinks at all.
-static void update_afr_status_bad(afr_temp_state_t state, bool state_changed, bool force_blank) {
-    static bool blink_on = false;
-    static int64_t last_blink_ms = 0;
-
-    if (force_blank) {
-        lv_label_set_text(ui_AFRStatusBad, "");
-        return;
-    }
-    if (state == AFR_TEMP_STATE_COLD || state == AFR_TEMP_STATE_HEATING) {
-        if (state_changed) {
-            lv_label_set_text(ui_AFRStatusBad, afr_temp_state_word(state));
-        }
-    } else if (state == AFR_TEMP_STATE_TOO_HOT) {
-        int64_t now_ms = esp_timer_get_time() / 1000;
-        if (now_ms - last_blink_ms >= AFR_ALARM_BLINK_MS) {
-            last_blink_ms = now_ms;
-            blink_on = !blink_on;
-            lv_label_set_text(ui_AFRStatusBad, blink_on ? "Too Hot" : "");
-        }
-    } else if (state_changed) {
-        lv_label_set_text(ui_AFRStatusBad, "");
-    }
-}
-
-// ui_AFRStatusGood: "Operating" (green) in the rated range, "Warning Hot"
-// (amber) just above it (AFR still valid but flagged), blank otherwise or
-// when force_blank is set.
-static void update_afr_status_good(afr_temp_state_t state, bool state_changed, bool force_blank) {
-    if (force_blank) {
-        lv_label_set_text(ui_AFRStatusGood, "");
-        return;
-    }
-    if (!state_changed) return;
-    if (state == AFR_TEMP_STATE_OPERATING || state == AFR_TEMP_STATE_WARNING_HOT) {
-        lv_label_set_text(ui_AFRStatusGood, afr_temp_state_word(state));
-        lv_obj_set_style_text_color(ui_AFRStatusGood, lv_color_hex(afr_temp_state_color(state)), LV_PART_MAIN | LV_STATE_DEFAULT);
-    } else {
-        lv_label_set_text(ui_AFRStatusGood, "");
-    }
-}
-
 // ui_AFRStatus: one word per band, colored to match (Cold blue, Heating and
 // Warning Hot orange, Too Hot red) - blank during normal Operating range or
-// when force_blank is set. Keeps its own text-dedup cache as a local static,
-// separate from the other two widgets' change-tracking.
-static void update_afr_status_combined(afr_temp_state_t state, bool force_blank) {
+// when force_blank is set. Keeps its own text-dedup cache as a local static.
+static void update_afr_status_label(afr_temp_state_t state, bool force_blank) {
     static char last_status_text[24] = "";
 
     char status_text[24];
@@ -204,48 +147,34 @@ static void update_afr_status_combined(afr_temp_state_t state, bool force_blank)
     }
 }
 
-// Drives the three AFR sensor-temperature widgets (above) from one
-// classification. All three are blanked outright while the AFR sensor isn't
-// powered on at all (g_afr_enabled false - no sustained RPM, see
-// update_afr_power_gate()), since there's no real temperature reading to
-// classify yet. Takes the already-classified state (see gauge_timer) since
-// update_afr() needs the same classification - no need to derive it twice
-// per tick. Each widget function above takes state/state_changed/force_blank
-// as explicit parameters and owns only the bookkeeping it individually
-// needs, so none of them depends on another's internal state - only
-// last_state/was_enabled are genuinely shared (they describe the
-// classification's own lifecycle, not any one widget's rendering).
+// Drives the AFR sensor-temperature status label (above). Blanked outright
+// while the AFR sensor isn't powered on at all (g_afr_enabled false - no
+// sustained RPM, see update_afr_power_gate()), since there's no real
+// temperature reading to classify yet. Takes the already-classified state
+// (see gauge_timer) since update_afr() needs the same classification - no
+// need to derive it twice per tick.
 void update_afr_status(float temp_c, afr_temp_state_t state) {
     static afr_temp_state_t last_state = (afr_temp_state_t)-1;
     // Starts true so the very first call (with g_afr_enabled still false at
     // boot) forces an initial blank, clearing SquareLine's design-time
-    // placeholder text ("Heating\n360C" etc.) instead of leaving it on-screen
-    // until the sensor happens to cycle enabled->disabled once. Kept distinct
-    // from last_state (rather than checking last_state == -1) because that
-    // sentinel is also last_state's own "unset" value - collapsing the two
-    // would suppress this initial forced blank.
+    // placeholder text ("Heating") instead of leaving it on-screen until the
+    // sensor happens to cycle enabled->disabled once.
     static bool was_enabled = true;
 
     if (valid_state_dropped(&was_enabled, afr_should_display_enabled())) {
-        update_afr_status_bad(state, false, true);
-        update_afr_status_good(state, false, true);
-        update_afr_status_combined(state, true);
+        update_afr_status_label(state, true);
         last_state = (afr_temp_state_t)-1;
     }
     if (!afr_should_display_enabled()) return;
 
-    bool state_changed = (state != last_state);
     #if ENABLE_LOGS
-        if (state_changed) {
+        if (state != last_state) {
             ESP_LOGI(TAG_AFR, "temp state %d -> %d (%.0fC)", last_state, state, temp_c);
         }
     #endif
-
-    update_afr_status_bad(state, state_changed, false);
-    update_afr_status_good(state, state_changed, false);
-    update_afr_status_combined(state, false);
-
     last_state = state;
+
+    update_afr_status_label(state, false);
 }
 
 // Switches the AFR sensor's 12 V supply on and off from engine RPM.

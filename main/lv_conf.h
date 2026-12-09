@@ -414,15 +414,14 @@
 
 /* Only the sizes actually referenced anywhere under main/ are enabled -
  * confirmed via `grep -rhoE "lv_font_montserrat_[0-9]+" main/`, not assumed.
- * Re-checked 2026-08-17 after a SquareLine re-export changed ui_RPMAFR.c's
- * font usage: 38 dropped out, 10 and 20 are now used there instead (build
- * failed with "undeclared" errors until this set was corrected the same
- * way). 14 is LV_FONT_DEFAULT (below) and ui_OtherData.c's
- * ui_AFRStatusGood; 40 is ui_OtherData.c/ui_RPMAFR.c's ui_TimeV/ui_TimeV2;
- * 48 is ui_OtherData.c's ui_AFRStatusBad. Re-run that grep before adding or
+ * A SquareLine re-export that uses a disabled size fails the build with an
+ * "undeclared" error; one that stops using a size just wastes flash. Last
+ * re-checked 2026-12-09 after OtherData was removed and Settings split into
+ * Settings1/2/3: 10 and 48 dropped out, 30 came in (Settings1 "Set Odo").
+ * 14 is also LV_FONT_DEFAULT (below). Re-run that grep before adding or
  * removing a size rather than guessing. */
 #define LV_FONT_MONTSERRAT_8  0
-#define LV_FONT_MONTSERRAT_10 1
+#define LV_FONT_MONTSERRAT_10 0
 #define LV_FONT_MONTSERRAT_12 0
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_16 0
@@ -432,7 +431,7 @@
 #define LV_FONT_MONTSERRAT_24 1   // used by SetOdo (SquareLine)
 #define LV_FONT_MONTSERRAT_26 0
 #define LV_FONT_MONTSERRAT_28 0
-#define LV_FONT_MONTSERRAT_30 0
+#define LV_FONT_MONTSERRAT_30 1   // Settings1 "Set Odo" button (SquareLine)
 #define LV_FONT_MONTSERRAT_32 0
 #define LV_FONT_MONTSERRAT_34 0
 #define LV_FONT_MONTSERRAT_36 0
@@ -441,7 +440,7 @@
 #define LV_FONT_MONTSERRAT_42 0
 #define LV_FONT_MONTSERRAT_44 0
 #define LV_FONT_MONTSERRAT_46 0
-#define LV_FONT_MONTSERRAT_48 1
+#define LV_FONT_MONTSERRAT_48 0
 
 #define LV_FONT_MONTSERRAT_28_COMPRESSED    0
 #define LV_FONT_DEJAVU_16_PERSIAN_HEBREW    0

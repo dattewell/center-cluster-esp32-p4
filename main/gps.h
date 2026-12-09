@@ -31,7 +31,7 @@
 // odometer.
 void gps_task(void *arg);
 
-// Refreshes the GPS local-time labels (ui_TimeV / ui_TimeV2), blanking both
+// Refreshes the GPS local-time label (ui_TimeV2, RPMAFR screen), blanking it
 // while GPS doesn't have a valid time yet. Called every gauge_timer tick.
 void update_gps_time_display(void);
 

@@ -75,8 +75,9 @@ lv_obj_t *demo_badge_widget(void) {
     return s_demo_badge;
 }
 
-// Wired to ui_DemoSwitch (Settings screen) via ui_event_DemoSwitch() in the
-// SquareLine-generated ui_Settings.c, which calls this on LV_EVENT_PRESSED -
+// Wired to ui_DemoSwitch (Settings3 screen) via ui_event_DemoSwitch() in
+// the SquareLine-generated ui_Settings3.c (ui_event_WifiSwitch() calls it
+// too), which calls this on LV_EVENT_PRESSED -
 // touch-down. lv_switch has its own built-in click-to-toggle behavior that
 // runs independently and fires LV_EVENT_VALUE_CHANGED once the toggle
 // actually settles - manually writing LV_STATE_CHECKED here as well (an

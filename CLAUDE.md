@@ -498,8 +498,9 @@ only what you use, at 5–10 Hz, to reduce parsing load.
 
 ### Speed units — display both
 
-NZ roads are signed in km/h, but the original Smiths speedo carries both scales.
-Display **km/h as primary** (larger) with **mph secondary** (smaller).
+Speed and odometer units are **user settings** (Settings1 > Speed / Odometer,
+`main/display_units.c`), saved in NVS, defaulting to **MPH** and **Miles**.
+km/h also swaps the MainSpeedo dial to `ui_MainBackgroundKM` and its needle scale.
 
 ```c
 #define KNOTS_TO_KMH   1.852f
@@ -659,14 +660,17 @@ These are product decisions, not hardware facts. **Ask before implementing.**
 
 ### Resolved
 
-- **Speed units:** km/h primary, mph secondary; internal storage metric (§8)
+- **Speed units:** user-selectable mph or km/h (default mph), odometer miles or km
+  (default miles), both saved in NVS; internal storage unchanged (§8)
 - **AFR units:** air/fuel ratio, stoichiometric 14.7, petrol ethanol-free (§7)
 - **Sparks per revolution:** 2 (§5)
 - **Backlight:** hardware PWM on the Waveshare module, not this board (§6)
 - **AFR UART:** 9600 8N1, no flow control (§7)
 - **Coolant warning (partly — #4):** above 100 °C the module's speaker says "Check
   engine temperature", repeated every 60 s until it drops below 97 °C
-  (`main/voice_alert.c`). No on-screen change of state has been decided yet.
+  (`main/voice_alert.c`). On screen (2026-12-09), the RPMAFR thermometer is
+  blue below 60 °C, green 60–95, yellow 95–100 and red above 100
+  (`update_temp_thermometer()` in `main/sensors.c`).
 
 
 ### Hardware items still open (not firmware)

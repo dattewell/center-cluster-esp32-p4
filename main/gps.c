@@ -106,7 +106,6 @@ void update_gps_time_display(void) {
     bool was_valid_before = last_valid;
 
     if (valid_state_dropped(&last_valid, valid)) {
-        lv_label_set_text(ui_TimeV, "");
         lv_label_set_text(ui_TimeV2, "");
         last_hour = -1;
         last_min = -1;   // force a redraw once time comes back
@@ -127,7 +126,6 @@ void update_gps_time_display(void) {
     if (nz_tm.tm_hour != last_hour || nz_tm.tm_min != last_min) {
         char buf[6];
         snprintf(buf, sizeof(buf), "%02d:%02d", nz_tm.tm_hour, nz_tm.tm_min);
-        lv_label_set_text(ui_TimeV, buf);
         lv_label_set_text(ui_TimeV2, buf);
         last_hour = nz_tm.tm_hour;
         last_min = nz_tm.tm_min;

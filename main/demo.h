@@ -14,5 +14,5 @@ void demo_badge_init(void);
 // position itself relative to.
 lv_obj_t *demo_badge_widget(void);
 
-// Registers the demo-mode switch handler on ui_DemoSwitch (Settings screen).
+// Registers the demo-mode switch handler on ui_DemoSwitch (Settings3 screen).
 void demo_ui_wire_events(void);

@@ -18,10 +18,11 @@ extern "C" {
 ///////////////////// SCREENS ////////////////////
 #include "screens/ui_BootScreen.h"
 #include "screens/ui_MainSpeedo.h"
-#include "screens/ui_OtherData.h"
 #include "screens/ui_RPMAFR.h"
-#include "screens/ui_Settings.h"
 #include "screens/ui_SetOdo.h"
+#include "screens/ui_Settings1.h"
+#include "screens/ui_Settings2.h"
+#include "screens/ui_Settings3.h"
 
 ///////////////////// VARIABLES ////////////////////
 
@@ -31,11 +32,11 @@ extern lv_obj_t * ui____initial_actions0;
 // IMAGES AND IMAGE SETS
 LV_IMAGE_DECLARE(ui_img_bootscreen_png);    // assets/bootscreen.png
 LV_IMAGE_DECLARE(ui_img_gauge_background_png);    // assets/gauge_background.png
+LV_IMAGE_DECLARE(ui_img_gauge_backgroundkm_png);    // assets/gauge_backgroundkm.png
 LV_IMAGE_DECLARE(ui_img_gauge_needle_png);    // assets/gauge_needle.png
-LV_IMAGE_DECLARE(ui_img_gaugeoutline_png);    // assets/gaugeOutline.png
-LV_IMAGE_DECLARE(ui_img_needle_no_shadow65_png);    // assets/needle_no_shadow65.png
 LV_IMAGE_DECLARE(ui_img_tach_background_800_png);    // assets/tach_background_800.png
 LV_IMAGE_DECLARE(ui_img_tach_scale_800_png);    // assets/tach_scale_800.png
+LV_IMAGE_DECLARE(ui_img_thermometer_icon_dm_png);    // assets/thermometer-icon-DM.png
 
 // FONTS
 LV_FONT_DECLARE(ui_font_DIN_1451_Mittelschrift_);
@@ -43,6 +44,7 @@ LV_FONT_DECLARE(ui_font_DIN_1451__96);
 LV_FONT_DECLARE(ui_font_DSGE7_Classic_140);
 LV_FONT_DECLARE(ui_font_DSGE7_Classic_48);
 LV_FONT_DECLARE(ui_font_DSGE7_Classic_80);
+LV_FONT_DECLARE(ui_font_DSGE7_Classic_24);
 
 // UI INIT
 void ui_init(void);

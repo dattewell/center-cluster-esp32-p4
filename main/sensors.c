@@ -15,6 +15,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <math.h>
+#include <stdint.h>
+#include <stdio.h>
 #include "debug_level.h"
 
 static const char *TAG_TEMP = "TEMP_SENSOR";
@@ -60,9 +62,6 @@ static const char *TAG_RPM = "RPM";
 #define TEMP_SHORT_MV     40    // sender or wire shorted to ground
 #define TEMP_R_INVALID  -1.0f
 //--------------------------------------------------------------------//
-
-#define TEMP_NEEDLE_ANGLE_MIN    1950
-#define TEMP_NEEDLE_ANGLE_MAX    2760
 
 static adc_oneshot_unit_handle_t g_adc1_handle;
 static adc_cali_handle_t g_adc1_cali_handle;
@@ -419,27 +418,82 @@ void adc_task(void *arg) {
     }
 }
 
+//------------------- coolant thermometer (RPMAFR screen) -------------------//
+// ui_Temp1 is the column, ui_Temp2 the bulb. Colour bands decided 2026-12-09
+// (CLAUDE.md Sec.14 #4): red starts at the same point as the voice alert.
+#define TEMP_BAND_OK_C        60.0f    // below: cold (blue)
+#define TEMP_BAND_HOT_C       95.0f    // from here: hot (yellow)
+#define TEMP_BAND_VERY_HOT_C  100.0f   // above: very hot (red)
+
+#define TEMP_COLOR_COLD       0x1E88E5
+#define TEMP_COLOR_OK         0x14A604
+#define TEMP_COLOR_HOT        0xF5D000
+#define TEMP_COLOR_VERY_HOT   0xF80303
+#define TEMP_COLOR_NO_READING 0x606060  // sender open/shorted
+
+// Column geometry: height in px equals the temperature in C (0-100), and its
+// centre moves from y=300 at 0 C to y=200 at 100 C, proportionally.
+#define TEMP_BAR_MAX_C        100
+#define TEMP_BAR_Y_AT_0C      300
+
+static uint32_t temp_band_color(float temp_c) {
+    if (temp_c < TEMP_BAND_OK_C)        return TEMP_COLOR_COLD;
+    if (temp_c < TEMP_BAND_HOT_C)       return TEMP_COLOR_OK;
+    if (temp_c <= TEMP_BAND_VERY_HOT_C) return TEMP_COLOR_HOT;
+    return TEMP_COLOR_VERY_HOT;
+}
+
+static void update_temp_thermometer(float temp_c, bool valid) {
+    static int last_height = -1;
+    static uint32_t last_color = UINT32_MAX;
+
+    int height = 0;
+    if (valid) {
+        height = (int)(temp_c + 0.5f);
+        if (height < 0) height = 0;
+        if (height > TEMP_BAR_MAX_C) height = TEMP_BAR_MAX_C;
+    }
+    if (height != last_height) {
+        lv_obj_set_height(ui_Temp1, height);
+        lv_obj_set_y(ui_Temp1, TEMP_BAR_Y_AT_0C - height);
+        last_height = height;
+    }
+
+    uint32_t color = valid ? temp_band_color(temp_c) : TEMP_COLOR_NO_READING;
+    if (color != last_color) {
+        lv_obj_set_style_bg_color(ui_Temp1, lv_color_hex(color), LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_bg_color(ui_Temp2, lv_color_hex(color), LV_PART_MAIN | LV_STATE_DEFAULT);
+        last_color = color;
+    }
+}
+
 void update_water_temp(float new_value, bool valid) {
     static bool last_valid = true;
 
-    if (valid_state_dropped(&last_valid, valid)) {
-        lv_label_set_text(ui_TempV, "--");
-    }
-    if (!valid) {
-        lv_obj_set_hidden(ui_TempD, true);
-        return;
-    }
+    update_temp_thermometer(new_value, valid);
 
-    lv_obj_set_hidden(ui_TempD, false);
-    int16_t temp_angle = (int16_t)(TEMP_NEEDLE_ANGLE_MAX - (new_value - TEMP_GAUGE_MIN_VALUE)
-        * (TEMP_NEEDLE_ANGLE_MAX - TEMP_NEEDLE_ANGLE_MIN) / (TEMP_GAUGE_MAX_VALUE - TEMP_GAUGE_MIN_VALUE));
-    gauge_channel_t ch = { .value_label = ui_TempV, .mirror_label = NULL, .needle = ui_TempD, .log_tag = "TEMP", .angle_min = TEMP_NEEDLE_ANGLE_MIN, .angle_max = TEMP_NEEDLE_ANGLE_MAX, .decimals = 0 };
-    update_gauge_channel(&ch, new_value, temp_angle);
+    if (valid_state_dropped(&last_valid, valid)) {
+        lv_label_set_text(ui_TempV2, "--");
+    }
+    if (!valid) return;
+
+    char buf[12];
+    snprintf(buf, sizeof(buf), "%.0f", new_value);
+    if (set_label_if_changed(ui_TempV2, buf)) {
+        #if ENABLE_LOGS
+            LOG_NOISY("TEMP", "value=%.0f", new_value);
+        #endif
+    }
 }
 
 void update_rpm(int rpm) {
-    int16_t rpm_angle = (int16_t)(RPM_NEEDLE_ANGLE_0RPM +
-        (int32_t)rpm * (RPM_NEEDLE_ANGLE_MAX_RPM - RPM_NEEDLE_ANGLE_0RPM) / RPM_DIAL_MAX_RPM);
+    static int16_t last_angle = INT16_MIN;
+
+    int32_t angle = RPM_NEEDLE_ANGLE_0RPM +
+        (int32_t)rpm * (RPM_NEEDLE_ANGLE_MAX_RPM - RPM_NEEDLE_ANGLE_0RPM) / RPM_DIAL_MAX_RPM;
+    if (angle < RPM_NEEDLE_ANGLE_0RPM)    angle = RPM_NEEDLE_ANGLE_0RPM;
+    if (angle > RPM_NEEDLE_ANGLE_MAX_RPM) angle = RPM_NEEDLE_ANGLE_MAX_RPM;
+
     // TEMP DIAGNOSTIC (2026-09-20) - remove once RPM is confirmed working.
     // Runs on the display side (gauge_timer, taskLVGL/core0) rather than
     // adc_task (core1) - confirms the value actually crosses the core
@@ -449,8 +503,11 @@ void update_rpm(int rpm) {
     static int64_t last_diag_ms = 0;
     if (rpm_diag_log_due(&last_diag_ms)) {
         LOG_NOISY("RPM_RAW", "update_rpm received=%d angle=%d is_image=%d",
-                 rpm, rpm_angle, (int)lv_obj_check_type(ui_RpmD, &lv_image_class));
+                 rpm, (int)angle, (int)lv_obj_check_type(ui_RpmD, &lv_image_class));
     }
-    gauge_channel_t ch = { .value_label = ui_RpmV, .mirror_label = NULL, .needle = ui_RpmD, .log_tag = "RPM", .angle_min = RPM_NEEDLE_ANGLE_0RPM, .angle_max = RPM_NEEDLE_ANGLE_MAX_RPM, .decimals = 0 };
-    update_gauge_channel(&ch, rpm, rpm_angle);
+
+    if (angle != last_angle) {
+        set_needle_rotation(ui_RpmD, (int16_t)angle);
+        last_angle = (int16_t)angle;
+    }
 }
