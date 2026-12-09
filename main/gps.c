@@ -1,8 +1,7 @@
 #include "gps.h"
+#include "pins.h"
 #include "shared_state.h"
 #include "speedo.h"
-#include "gauge_ui.h"
-#include "ui.h"
 #include "gps_wrapper.h"
 #include "odometer/odometer.h"
 #include "esp_log.h"
@@ -48,7 +47,7 @@ static bool gps_get_utc_epoch(time_t *out) {
 
 // Converts the GPS's UTC date/time into local time, daylight saving
 // included, for the zone chosen in Settings > Time Zone (timezone.c).
-static bool gps_get_local_time(struct tm *out_tm) {
+bool gps_get_local_time(struct tm *out_tm) {
     time_t epoch;
     if (!gps_get_utc_epoch(&epoch)) return false;
     localtime_r(&epoch, out_tm);
@@ -82,91 +81,6 @@ static void set_clock_from_gps_once(void) {
              has_fix ? "fix" : "satellite time, no fix yet",
              local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec,
              (long long)(esp_timer_get_time() / 1000));
-}
-
-void update_gps_time_display(void) {
-    // Starts true so the very first call (before GPS has any fix) forces an
-    // initial blank, clearing SquareLine's design-time placeholder text
-    // ("16:45") instead of leaving it on-screen until GPS time happens to
-    // go valid then invalid once.
-    static bool last_valid = true;
-    static int last_hour = -1;
-    static int last_min = -1;
-    static int64_t last_check_ms = 0;
-
-    // GPS time only advances ~1x/sec, so there's no point converting it
-    // on every 10ms gauge_timer tick.
-    int64_t now_ms = esp_timer_get_time() / 1000;
-    if (now_ms - last_check_ms < 500) return;
-    last_check_ms = now_ms;
-
-    struct tm local_tm;
-    bool valid = gps_get_local_time(&local_tm);
-    bool was_valid_before = last_valid;
-
-    if (valid_state_dropped(&last_valid, valid)) {
-        lv_label_set_text(ui_TimeV2, "");
-        last_hour = -1;
-        last_min = -1;   // force a redraw once time comes back
-    }
-    if (!valid) return;
-    set_clock_from_gps_once();
-
-    // One-time real-world anchor for uptime-stamped logs (including the SD
-    // debug log, which debug_log_tee_vprintf() mirrors this into automatically
-    // - no SD-specific code needed here). Logged once per validity streak, not
-    // every tick, same as the display update below.
-    if (!was_valid_before) {
-        ESP_LOGI(TAG_GPS, "GPS time acquired: %04d-%02d-%02d %02d:%02d:%02d local, uptime=%lldms",
-                 local_tm.tm_year + 1900, local_tm.tm_mon + 1, local_tm.tm_mday,
-                 local_tm.tm_hour, local_tm.tm_min, local_tm.tm_sec, (long long)now_ms);
-    }
-
-    if (local_tm.tm_hour != last_hour || local_tm.tm_min != last_min) {
-        char buf[6];
-        snprintf(buf, sizeof(buf), "%02d:%02d", local_tm.tm_hour, local_tm.tm_min);
-        lv_label_set_text(ui_TimeV2, buf);
-        last_hour = local_tm.tm_hour;
-        last_min = local_tm.tm_min;
-    }
-}
-
-// Refreshes the small GPS status text (ui_GPSDEBUG) on the main speedo screen.
-// Called from gauge_timer, so it runs on the LVGL task like every other
-// screen update.
-//
-// This used to be done from gps_task with lv_async_call(). LVGL is not safe to
-// call from another task, and gps_task did it about 30 times a second while
-// the LVGL task was busy on the other CPU core. Every so often the two
-// collided, LVGL's memory was corrupted and the dash crashed and restarted
-// (the core dumps of 2026-11 show it). Rule: only the LVGL task touches LVGL;
-// other tasks publish values and gauge_timer puts them on the screen.
-void update_gps_debug_label(void) {
-    static int64_t last_update_ms = 0;
-    int64_t now_ms = esp_timer_get_time() / 1000;
-    if (now_ms - last_update_ms < 500) return;   // twice a second is plenty
-    last_update_ms = now_ms;
-
-    if (ui_GPSDEBUG == NULL) return;
-
-    struct tm local_tm = {0};
-    bool have_local_time = gps_get_local_time(&local_tm);
-    bool has_fix = gps_has_fix();
-
-    char text[80];
-    snprintf(text, sizeof(text),
-            "Fix:%s\nSpd:%.0f\nSats:%d\nHDOP:%.1f\n%02d:%02d:%02d",
-            has_fix ? "Y" : "N",
-            has_fix ? gps_get_speed_mph() : 0.0f,
-            gps_sats_used(),
-            gps_hdop(),
-            have_local_time ? local_tm.tm_hour : -1,
-            have_local_time ? local_tm.tm_min  : -1,
-            have_local_time ? local_tm.tm_sec  : -1);
-    // lv_label_set_text() takes its own copy of the text.
-    if (strcmp(lv_label_get_text(ui_GPSDEBUG), text) != 0) {
-        lv_label_set_text(ui_GPSDEBUG, text);
-    }
 }
 
 // Adds the distance travelled since the previous GPS position to the
@@ -257,6 +171,14 @@ void gps_task(void *arg) {
             }
             speed_updates = 0;
             rate_window_start_ms = now_ms;
+        }
+
+        // Set the system clock once GPS has a believable time. Twice a second
+        // is plenty (it used to be done from the clock label at that rate).
+        static int64_t last_clock_check_ms = 0;
+        if (now_ms - last_clock_check_ms >= 500) {
+            last_clock_check_ms = now_ms;
+            set_clock_from_gps_once();
         }
 
         bool has_fix = gps_has_fix();

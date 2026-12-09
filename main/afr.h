@@ -1,19 +1,15 @@
 #pragma once
 #include <stdint.h>
+#include <stdbool.h>
 
-//-------------AFR power gating (BTS7004 on GPIO51)-------------//
-// The two UART level shifters (U4, U5) are always active - there is no
-// enable pin for firmware to drive (CLAUDE.md Sec.7). The only thing
-// switched here is the sensor's 12 V supply.
+//-------------AFR power gating (BTS7004 PROFET)-------------//
+// The only thing switched here is the sensor's 12 V supply, through
+// AFR_ENABLE_GPIO (PROFET IN). AFR_DEN_GPIO (PROFET DEN) follows it, so the
+// current-sense output is valid whenever the heater is on - though reading
+// it (AFR_IS_ADC_CHANNEL) isn't implemented yet. Pins are in pins.h.
 //
-// GPIO51 drives U3 (BTS7004-1EPP) pin 2, IN, per netlist (Net-(J3-51):
-// R14.2, R6.1 -> U3.2). GPIO4 was tried earlier and is physically
-// unconnected on this board (terminates at J3 pin 18, no further net) - it
-// would have silently done nothing.
-#define AFR_ENABLE_GPIO      51     // BTS7004-1EPP IN - powers the AFR sensor
-// Driven LOW at boot (app_main) and raised/lowered alongside AFR_ENABLE_GPIO
-// in update_afr_power_gate(). Reading IS (GPIO21) isn't implemented yet.
-#define AFR_DEN_GPIO         49     // BTS7004-1EPP DEN - HIGH enables IS output
+// The two UART level shifters (U4, U5) are always active - there is no
+// enable pin for firmware to drive (CLAUDE.md Sec.7).
 #define RPM_MIN_RUNNING      500    // must be at/above this to start qualifying AFR power-on
 #define RPM_QUALIFY_MS       30000  // sustained duration above RPM_MIN_RUNNING before AFR powers on
 #define RPM_STOPPED_BELOW    100    // below this is treated as "engine stopped", not just idling low
@@ -21,10 +17,7 @@
 //-------------------------------------------------------------------------------------//
 
 //-------------AFR UART (14point7 Spartan)-------------//
-// TX/RX assignment per schematic: AFR_TX on U4 (GPIO52), AFR_RX on U5 (GPIO48).
-#define AFR_UART_NUM   UART_NUM_1
-#define AFR_TX_PIN     52
-#define AFR_RX_PIN     48
+// Pins and UART number are in pins.h (TX via U4, RX via U5).
 #define AFR_BAUD_RATE  9600
 //--------------------------------------------------------------------//
 
@@ -46,17 +39,9 @@ typedef enum {
 
 afr_temp_state_t afr_classify_temp(float temp_c);
 
-// Refreshes the AFR value label and mixture-quality dot (RPMAFR screen).
-// Hides the value, ui_AFRStatus and ui_AFRLabel while there is no
-// communication with the AFR unit (no valid reply for 1 s - includes the
-// sensor being powered off), and blanks the value whenever the temperature
-// state means the reading is unreliable. Takes the already-classified
-// temperature state (see gauge_timer) rather than reclassifying it itself,
-// since update_afr_status() needs the same classification.
-void update_afr(float new_value, afr_temp_state_t afr_state);
-
-// Drives the AFR sensor-temperature status label (ui_AFRStatus).
-void update_afr_status(float temp_c, afr_temp_state_t state);
+// True while the Spartan has sent a valid reading within the last second
+// (always true in demo mode). Drives whether the AFR widgets are shown.
+bool afr_link_up(void);
 
 // Enables the AFR sensor's power once RPM has been sustained above
 // RPM_MIN_RUNNING for RPM_QUALIFY_MS, and keeps it on through brief dips -

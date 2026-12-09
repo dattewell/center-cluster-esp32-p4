@@ -16,11 +16,15 @@
 #include "gps_wrapper.h"
 
 #include "build_config.h"
+#include "pins.h"
 #include "shared_state.h"
 #include "gauge_ui.h"
 #include "afr.h"
+#include "afr_display.h"
 #include "gps.h"
+#include "gps_display.h"
 #include "sensors.h"
+#include "engine_display.h"
 #include "speedo.h"
 #include "brightness.h"
 #include "demo.h"
@@ -273,7 +277,7 @@ static void build_ui(void) {
 // Starts the background tasks that read the sensors and save the odometer.
 // All of them run on CORE_SENSORS (see build_config.h).
 static void start_background_tasks(void) {
-    xTaskCreatePinnedToCore(save_miles_task, "save_miles_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
+    xTaskCreatePinnedToCore(odometer_save_task, "odometer_save", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
 
     // demo_task always runs, alongside the three real sensor tasks. The
     // Settings-screen demo switch (g_demo_mode) only decides whose values

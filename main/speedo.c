@@ -156,13 +156,3 @@ void update_odometer(uint64_t meters) {
         divisor /= 10;
     }
 }
-
-void save_miles_task(void *arg) {
-    // Persisting every meter would wear NVS quickly.  The odometer module only
-    // commits after its distance threshold, and this task gives it regular
-    // chances to do that work.
-    while (1) {
-        odometer_periodic_save();
-        vTaskDelay(pdMS_TO_TICKS(3000));
-    }
-}

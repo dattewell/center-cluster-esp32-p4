@@ -1,4 +1,5 @@
 #include "brightness.h"
+#include "pins.h"
 #include "ui_state.h"
 #include "ui.h"
 #include "driver/gpio.h"
@@ -26,8 +27,8 @@ static const char *TAG_BRIGHTNESS = "BRIGHTNESS";
 // Runtime values, adjustable via ui_Daytime/ui_Nightime sliders (Settings2
 // screen) and persisted to NVS - see brightness_prefs_load(). The #defines
 // above are just the fallback used until a saved value exists.
-static uint8_t g_brightness_day_pct = BRIGHTNESS_DAY_PCT;
-static uint8_t g_brightness_night_pct = BRIGHTNESS_NIGHT_PCT;
+static uint8_t s_brightness_day_pct = BRIGHTNESS_DAY_PCT;
+static uint8_t s_brightness_night_pct = BRIGHTNESS_NIGHT_PCT;
 
 // File-scope (not update_brightness()'s locals) so brightness_slider_changed_cb()
 // can nudge them directly for a live preview while dragging - see its
@@ -45,19 +46,19 @@ bool brightness_headlights_on(void) {
 static int s_ramp_to_pct = BRIGHTNESS_DAY_PCT;
 
 void brightness_prefs_load(void) {
-    uint8_t day = g_brightness_day_pct;
-    uint8_t night = g_brightness_night_pct;
+    uint8_t day = s_brightness_day_pct;
+    uint8_t night = s_brightness_night_pct;
     nvs_get_u8(ui_state_get_handle(), UI_STATE_KEY_DAY_PCT, &day);
     nvs_get_u8(ui_state_get_handle(), UI_STATE_KEY_NIGHT_PCT, &night);
-    g_brightness_day_pct = day;
-    g_brightness_night_pct = night;
+    s_brightness_day_pct = day;
+    s_brightness_night_pct = night;
 
     // update_brightness()'s ramp targets are compile-time-initialized above
     // (before any NVS value exists), so apply the real loaded day value to
     // them here, once, before gauge_timer's first tick ever reads them.
     // s_headlights_on itself still correctly starts false/day-mode; only the
     // day-mode *value* needed fixing up.
-    s_ramp_from_pct = s_ramp_to_pct = g_brightness_day_pct;
+    s_ramp_from_pct = s_ramp_to_pct = s_brightness_day_pct;
 }
 
 // Reads the debounced headlight state and smoothly ramps display brightness
@@ -86,7 +87,7 @@ void update_brightness(void) {
     if ((now_ms - debounce_since_ms) >= HEADLIGHT_DEBOUNCE_MS && raw_on != s_headlights_on) {
         s_headlights_on = raw_on;
         s_ramp_from_pct = current_pct;
-        s_ramp_to_pct = s_headlights_on ? g_brightness_night_pct : g_brightness_day_pct;
+        s_ramp_to_pct = s_headlights_on ? s_brightness_night_pct : s_brightness_day_pct;
         ramp_start_ms = now_ms;
         current_pct = s_ramp_from_pct;
         ESP_LOGI(TAG_BRIGHTNESS, "headlights_on=%d -> ramping %d%% to %d%%", s_headlights_on, s_ramp_from_pct, s_ramp_to_pct);
@@ -153,11 +154,11 @@ void brightness_ui_init(void) {
     // screen. Clamped to each slider's real min/max in case a future
     // SquareLine re-export narrows the range past a saved value.
     s_slider_ctx[0] = (brightness_slider_ctx_t){
-        .slider = ui_Daytime, .pct_var = &g_brightness_day_pct,
+        .slider = ui_Daytime, .pct_var = &s_brightness_day_pct,
         .value_label = ui_DaytimeValue, .nvs_key = UI_STATE_KEY_DAY_PCT, .is_day = true,
     };
     s_slider_ctx[1] = (brightness_slider_ctx_t){
-        .slider = ui_Nightime, .pct_var = &g_brightness_night_pct,
+        .slider = ui_Nightime, .pct_var = &s_brightness_night_pct,
         .value_label = ui_NightimeValue, .nvs_key = UI_STATE_KEY_NIGHT_PCT, .is_day = false,
     };
 

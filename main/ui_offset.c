@@ -13,7 +13,7 @@
 
 #include "ui_offset.h"
 #include "lvgl.h"
-#include "ui/ui.h"
+#include "ui.h"
 
 // SquareLine puts a screen's background picture on the screen itself
 // (bg_image_src), not in a child, so translate can't move it, and LVGL has no

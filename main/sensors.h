@@ -1,8 +1,7 @@
 #pragma once
 #include <stdbool.h>
 
-//-------------RPM (coil/distributor via H11L1 optoisolator) - GPIO 47-------------//
-#define RPM_PULSE_GPIO       47
+//-------------RPM (coil/distributor via H11L1 optoisolator, RPM_PULSE_GPIO)-------------//
 #define RPM_PULSES_PER_REV   2      // 4-cyl, 4-stroke: cylinders / 2
 #define RPM_SAMPLE_MS        50     // how often a fresh RPM figure is published for the display
 
@@ -25,11 +24,3 @@ void rpm_init(void);
 // own cadences, updates the shared gauge data bus, and drives the AFR power
 // gate from each fresh RPM sample.
 void adc_task(void *arg);
-
-// Refreshes the RPM needle from the latest sample.
-void update_rpm(int rpm);
-
-// Refreshes the coolant temp label (0 dp) and thermometer (column height,
-// position and colour band), or shows "--" and a grey, empty column while
-// the sender reads as disconnected.
-void update_water_temp(float new_value, bool valid);

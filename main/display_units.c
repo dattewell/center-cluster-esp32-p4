@@ -27,7 +27,7 @@ bool display_odo_km(void)    { return s_odo_km; }
 static void apply_speed_units(void) {
     lv_obj_set_hidden(ui_MainBackgroundMPH, s_speed_kmh);
     lv_obj_set_hidden(ui_MainBackgroundKM, !s_speed_kmh);
-    lv_label_set_text(ui_SpeedType, s_speed_kmh ? "KM/H" : "MPH");
+    lv_label_set_text(ui_SpeedType, s_speed_kmh ? "K M / H" : "M P H");
     // The needle and speed numbers follow on the next gauge_timer tick
     // (update_speedo() notices the change itself).
 }

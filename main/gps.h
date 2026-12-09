@@ -1,12 +1,10 @@
 #pragma once
 #include "driver/uart.h"
+#include <stdbool.h>
+#include <time.h>
 
-// GPS RX/TX per netlist (/GPS_TX net = J3 pin 7 = GPIO29 = ESP RX;
-// /GPS_RX net = J3 pin 15 = GPIO28 = ESP TX). Net names are from the
-// module's perspective, so ESP_RX reads the net called GPS_TX and vice versa.
-#define GPS_RX_PIN        29
-#define GPS_UART_NUM      UART_NUM_3
-#define GPS_TX_PIN        28
+// Pins and UART number are in pins.h. Note the netlist names are from the
+// GPS module's side: the ESP's RX (GPIO29) reads the net called GPS_TX.
 // CLAUDE.md Sec.8 documents 9600 as "u-blox M10 default; confirm against
 // your module" - explicitly unverified. Reverted to 38400 (2026-09-20) after
 // bench testing at 9600 produced steady, correctly-sized but garbled bytes
@@ -27,10 +25,6 @@
 // odometer.
 void gps_task(void *arg);
 
-// Refreshes the GPS local-time label (ui_TimeV2, RPMAFR screen), blanking it
-// while GPS doesn't have a valid time yet. Called every gauge_timer tick.
-void update_gps_time_display(void);
-
-// Refreshes the on-screen GPS status text. Call only from the LVGL task
-// (gauge_timer).
-void update_gps_debug_label(void);
+// The GPS's current date and time in local time (Settings > Time Zone),
+// daylight saving included. False until GPS has reported a believable date.
+bool gps_get_local_time(struct tm *out_tm);

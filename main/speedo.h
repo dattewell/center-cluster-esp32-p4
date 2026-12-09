@@ -20,8 +20,3 @@ void update_speedo(float speed_mph, bool has_fix);
 // Refreshes the six odometer digit labels in miles or km (Settings1 >
 // Odometer, display_units.h), but only if the shown value or unit changed.
 void update_odometer(uint64_t meters);
-
-// Periodically flushes the odometer's accumulated distance to NVS (the
-// odometer module itself throttles the actual write to its own distance
-// interval - this task just gives it regular chances to check).
-void save_miles_task(void *arg);

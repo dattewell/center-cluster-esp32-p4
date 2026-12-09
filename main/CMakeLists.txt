@@ -1,5 +1,38 @@
 
 # -------------------------------------------------------
+# SquareLine Studio export (main/ui/)
+# -------------------------------------------------------
+# Picked up by folder, so a re-export that adds, renames or drops a screen,
+# image or font needs no change here. CONFIGURE_DEPENDS makes the build notice
+# new or deleted files without a manual reconfigure.
+#
+# Images or fonts SquareLine no longer uses stay on disk after an export and
+# still get compiled, but cost no flash: the linker drops anything nothing
+# refers to.
+#
+# Left out on purpose:
+#   ui/ui_events.c      SquareLine's empty event stubs. The real handlers live
+#                       in our own files (ChangeDemoMode is in demo.c), and
+#                       compiling both would clash.
+#   ui/components/      empty leftover from the LVGL 8 export.
+#   ui/CMakeLists.txt   SquareLine's own build file - not used.
+#
+# ESP-IDF also reads this file once in CMake "script mode" (to collect
+# component requirements), where CONFIGURE_DEPENDS is not allowed.
+if(CMAKE_SCRIPT_MODE_FILE)
+    set(UI_GLOB_FLAGS "")
+else()
+    set(UI_GLOB_FLAGS CONFIGURE_DEPENDS)
+endif()
+file(GLOB UI_SRCS ${UI_GLOB_FLAGS}
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/screens/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/images/*.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ui/fonts/*.c"
+)
+list(FILTER UI_SRCS EXCLUDE REGEX "/ui/ui_events\\.c$")
+
+# -------------------------------------------------------
 # Component
 # -------------------------------------------------------
 
@@ -9,8 +42,11 @@ idf_component_register(
         "shared_state.c"
         "gauge_ui.c"
         "afr.c"
+        "afr_display.c"
         "gps.c"
+        "gps_display.c"
         "sensors.c"
+        "engine_display.c"
         "speedo.c"
         "brightness.c"
         "demo.c"
@@ -25,35 +61,11 @@ idf_component_register(
         "odo_set.c"
         "display_units.c"
         "day_night.c"
-        # SquareLine export - keep in step with ui/CMakeLists.txt after each re-export
-        "ui/ui.c"
-        "ui/ui_helpers.c"
-        "ui/screens/ui_BootScreen.c"
-        "ui/screens/ui_MainSpeedo.c"
-        "ui/screens/ui_RPMAFR.c"
-        "ui/screens/ui_SetOdo.c"
-        "ui/screens/ui_Settings1.c"
-        "ui/screens/ui_Settings2.c"
-        "ui/screens/ui_Settings3.c"
-        "ui/images/ui_img_bootscreen_png.c"
-        "ui/images/ui_img_gauge_background_png.c"
-        "ui/images/ui_img_gauge_backgroundkm_png.c"
-        "ui/images/ui_img_gauge_needle_png.c"
-        "ui/images/ui_img_tach_background_800_png.c"
-        "ui/images/ui_img_tach_scale_800_low_png.c"
-        "ui/images/ui_img_tach_scale_800_high_png.c"
-        "ui/images/ui_img_thermometer_icon_dm_png.c"
-        "ui/fonts/ui_font_DIN_1451__96.c"
-        "ui/fonts/ui_font_DIN_1451_Mittelschrift_.c"
-        "ui/fonts/ui_font_DSGE7_Classic_24.c"
-        "ui/fonts/ui_font_DSGE7_Classic_48.c"
-        "ui/fonts/ui_font_DSGE7_Classic_80.c"
-        "ui/fonts/ui_font_DSGE7_Classic_140.c"
         "odometer/odometer.c"
         "gps_wrap/gps_wrapper.cpp"
+        ${UI_SRCS}
 
-
-    INCLUDE_DIRS 
+    INCLUDE_DIRS
         "./ui"
         "./odometer"
         "./gps_wrap"

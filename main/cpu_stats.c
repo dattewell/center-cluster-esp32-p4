@@ -9,7 +9,7 @@
 // Real per-core CPU load. LVGL's own perf-monitor overlay (LV_USE_PERF_MONITOR
 // in lv_conf.h) only measures lv_timer_handler()'s own busy/idle time - i.e.
 // taskLVGL alone, which is now pinned to core 0 - so it says nothing about
-// core 1, where gps_task/afr_task/adc_task/demo_task/save_miles_task/
+// core 1, where gps_task/afr_task/adc_task/demo_task/odometer_save/
 // debug_log_writer_task all run. This reads FreeRTOS's own per-core idle-task
 // run-time counters instead (needs CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS +
 // CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER, both already on in

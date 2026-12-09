@@ -20,6 +20,7 @@
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include <stddef.h>
 #include <string.h>
 #include "debug_level.h"
@@ -274,3 +275,12 @@ uint64_t odometer_get_meters(void)
     return meters;
 }
 
+void odometer_save_task(void *arg) {
+    // Persisting every meter would wear NVS quickly. odometer_periodic_save()
+    // only commits after its distance threshold; this task gives it regular
+    // chances to check.
+    while (1) {
+        odometer_periodic_save();
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+}

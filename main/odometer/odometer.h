@@ -19,6 +19,10 @@ void odometer_set_meters(uint64_t meters);
 // Save only after the configured distance interval to limit flash wear.
 void odometer_periodic_save(void);
 
+// FreeRTOS task: calls odometer_periodic_save() every 3 s. Started from
+// app_main().
+void odometer_save_task(void *arg);
+
 // Immediately commit the current odometer value to NVS.
 void odometer_force_save(void);
 
