@@ -432,9 +432,14 @@ void adc_task(void *arg) {
 #define TEMP_COLOR_NO_READING 0x606060  // sender open/shorted
 
 // Column geometry: height in px equals the temperature in C (0-100), and its
-// centre moves from y=300 at 0 C to y=200 at 100 C, proportionally.
+// centre moves from y=250 at 0 C to y=200 at 100 C, proportionally - so the
+// bottom edge stays fixed at y=250 and the column grows upwards.
 #define TEMP_BAR_MAX_C        100
-#define TEMP_BAR_Y_AT_0C      300
+#define TEMP_BAR_Y_AT_0C      250
+
+// At or above this the column and bulb blink, TEMP_BLINK_MS on / off.
+#define TEMP_BLINK_FROM_C     100.0f
+#define TEMP_BLINK_MS         500
 
 static uint32_t temp_band_color(float temp_c) {
     if (temp_c < TEMP_BAND_OK_C)        return TEMP_COLOR_COLD;
@@ -455,7 +460,7 @@ static void update_temp_thermometer(float temp_c, bool valid) {
     }
     if (height != last_height) {
         lv_obj_set_height(ui_Temp1, height);
-        lv_obj_set_y(ui_Temp1, TEMP_BAR_Y_AT_0C - height);
+        lv_obj_set_y(ui_Temp1, TEMP_BAR_Y_AT_0C - height / 2);
         last_height = height;
     }
 
@@ -464,6 +469,19 @@ static void update_temp_thermometer(float temp_c, bool valid) {
         lv_obj_set_style_bg_color(ui_Temp1, lv_color_hex(color), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_bg_color(ui_Temp2, lv_color_hex(color), LV_PART_MAIN | LV_STATE_DEFAULT);
         last_color = color;
+    }
+
+    // Blink while at/over TEMP_BLINK_FROM_C; otherwise always shown.
+    static bool shown = true;
+    bool want_shown = true;
+    if (valid && temp_c >= TEMP_BLINK_FROM_C) {
+        int64_t now_ms = esp_timer_get_time() / 1000;
+        want_shown = (now_ms / TEMP_BLINK_MS) % 2 == 0;
+    }
+    if (want_shown != shown) {
+        lv_obj_set_hidden(ui_Temp1, !want_shown);
+        lv_obj_set_hidden(ui_Temp2, !want_shown);
+        shown = want_shown;
     }
 }
 

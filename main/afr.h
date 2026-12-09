@@ -52,8 +52,10 @@ typedef enum {
 afr_temp_state_t afr_classify_temp(float temp_c);
 
 // Refreshes the AFR value label and mixture-quality dot (RPMAFR screen).
-// Shows "--" instead while the AFR sensor isn't powered on at all, or blanks
-// it whenever the temperature state means the reading is unreliable. Takes the already-classified
+// Hides the value, ui_AFRStatus and ui_AFRLabel while there is no
+// communication with the AFR unit (no valid reply for 1 s - includes the
+// sensor being powered off), and blanks the value whenever the temperature
+// state means the reading is unreliable. Takes the already-classified
 // temperature state (see gauge_timer) rather than reclassifying it itself,
 // since update_afr_status() needs the same classification.
 void update_afr(float new_value, afr_temp_state_t afr_state);

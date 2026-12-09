@@ -87,6 +87,42 @@ static uint32_t afr_quality_color(afr_quality_t q) {
     }
 }
 
+//------------------------- AFR link status -------------------------//
+// The AFR widgets are hidden unless the Spartan has sent a valid reading
+// within AFR_COMMS_TIMEOUT_MS (5 polls). That covers the sensor being
+// powered off (engine stopped - nothing is polled), the unit not answering,
+// and a broken cable alike. Demo mode counts as connected.
+#define AFR_COMMS_TIMEOUT_MS  1000
+
+// Written by afr_task (core 1), read by gauge_timer (core 0). A single
+// aligned 32-bit value, so reads never see a half-written one; unsigned
+// subtraction keeps the age right across the ~49-day wrap.
+static volatile uint32_t s_last_reply_ms;
+static volatile bool s_any_reply;
+
+static uint32_t now_ms32(void) {
+    return (uint32_t)(esp_timer_get_time() / 1000);
+}
+
+static bool afr_comms_ok(void) {
+    if (g_demo_mode) return true;
+    return s_any_reply && (now_ms32() - s_last_reply_ms) <= AFR_COMMS_TIMEOUT_MS;
+}
+
+// Shows or hides the AFR value, status and "AFR" label together.
+static void set_afr_widgets_visible(bool visible) {
+    static int last = -1;
+    if ((int)visible == last) return;
+    last = (int)visible;
+    lv_obj_set_hidden(ui_AfrV2, !visible);
+    lv_obj_set_hidden(ui_AFRStatus, !visible);
+    lv_obj_set_hidden(ui_AFRLabel, !visible);
+    #if ENABLE_LOGS
+        ESP_LOGI(TAG_AFR, "AFR link %s", visible ? "up - showing AFR" : "down - hiding AFR");
+    #endif
+}
+//--------------------------------------------------------------------//
+
 void update_afr(float new_value, afr_temp_state_t afr_state) {
     // Tracks the dot's own last-applied color separately from the value
     // label's text dedup, since AFR_QUALITY_* is a different concern (mixture
@@ -95,8 +131,9 @@ void update_afr(float new_value, afr_temp_state_t afr_state) {
     // actually changed.
     static int last_quality = -1;
 
-    if (!afr_should_display_enabled()) {
-        set_label_if_changed(ui_AfrV2, "--");
+    bool comms_ok = afr_comms_ok();
+    set_afr_widgets_visible(comms_ok);
+    if (!comms_ok) {
         lv_obj_set_hidden(ui_AFRDoT, true);
         last_quality = -1;
         return;
@@ -147,25 +184,25 @@ static void update_afr_status_label(afr_temp_state_t state, bool force_blank) {
     }
 }
 
-// Drives the AFR sensor-temperature status label (above). Blanked outright
-// while the AFR sensor isn't powered on at all (g_afr_enabled false - no
-// sustained RPM, see update_afr_power_gate()), since there's no real
-// temperature reading to classify yet. Takes the already-classified state
+// Drives the AFR sensor-temperature status label (above). Blanked while the
+// AFR link is down (afr_comms_ok() - update_afr() hides the label itself),
+// so stale text never reappears when the link comes back. Takes the already-classified state
 // (see gauge_timer) since update_afr() needs the same classification - no
 // need to derive it twice per tick.
 void update_afr_status(float temp_c, afr_temp_state_t state) {
     static afr_temp_state_t last_state = (afr_temp_state_t)-1;
-    // Starts true so the very first call (with g_afr_enabled still false at
-    // boot) forces an initial blank, clearing SquareLine's design-time
+    // Starts true so the very first call (link still down at boot) forces an
+    // initial blank, clearing SquareLine's design-time
     // placeholder text ("Heating") instead of leaving it on-screen until the
     // sensor happens to cycle enabled->disabled once.
     static bool was_enabled = true;
 
-    if (valid_state_dropped(&was_enabled, afr_should_display_enabled())) {
+    bool comms_ok = afr_comms_ok();
+    if (valid_state_dropped(&was_enabled, comms_ok)) {
         update_afr_status_label(state, true);
         last_state = (afr_temp_state_t)-1;
     }
-    if (!afr_should_display_enabled()) return;
+    if (!comms_ok) return;
 
     #if ENABLE_LOGS
         if (state != last_state) {
@@ -397,6 +434,9 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
 
     afr_reading_t reading = {0};
     if (afr_parse_g_response((char *)buf, &reading)) {
+        // The link is up whenever a valid reply arrives, demo mode or not.
+        s_last_reply_ms = now_ms32();
+        s_any_reply = true;
         // In demo mode the screen shows demo_task's made-up values, so the
         // real reading is not published (same rule as adc_task/gps_task).
         if (!g_demo_mode) {

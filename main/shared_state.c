@@ -78,7 +78,3 @@ void gauge_data_set_all(const gauge_data_t *data) {
 
 volatile bool g_afr_enabled = false;
 volatile bool g_demo_mode = false;
-
-bool afr_should_display_enabled(void) {
-    return g_afr_enabled || g_demo_mode;
-}

@@ -35,9 +35,3 @@ extern volatile bool g_afr_enabled;
 // deliberately not persisted to NVS, so a power cycle never leaves the dash
 // stuck showing synthetic swept values instead of real sensor data.
 extern volatile bool g_demo_mode;
-
-// The AFR gauge should render as "active" both when the sensor is genuinely
-// powered (g_afr_enabled) and while demo mode is sweeping it for a bench
-// test - but demo mode must never touch g_afr_enabled itself, since that
-// also drives the real PROFET heater GPIO.
-bool afr_should_display_enabled(void);

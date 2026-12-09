@@ -68,6 +68,12 @@ void display_units_init(void) {
     s_speed_kmh = load_option(NVS_KEY_SPEED);
     s_odo_km    = load_option(NVS_KEY_ODO);
 
+    // The dial images cover the whole screen. SquareLine has exported them
+    // clickable with gesture bubbling off, which swallows every swipe before
+    // ui_event_MainSpeedo sees it. Make them pass touches to the screen.
+    lv_obj_set_clickable(ui_MainBackgroundMPH, false);
+    lv_obj_set_clickable(ui_MainBackgroundKM, false);
+
     apply_speed_units();
     lv_dropdown_set_selected(ui_SpeedOption, s_speed_kmh ? OPTION_METRIC : OPTION_IMPERIAL);
     lv_dropdown_set_selected(ui_OdometerOption, s_odo_km ? OPTION_METRIC : OPTION_IMPERIAL);
