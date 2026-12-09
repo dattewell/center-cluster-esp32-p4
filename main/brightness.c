@@ -39,6 +39,10 @@ static uint8_t g_brightness_night_pct = BRIGHTNESS_NIGHT_PCT;
 // period), never the driver itself.
 static bool s_headlights_on = false;
 static int s_ramp_from_pct = BRIGHTNESS_DAY_PCT;
+
+bool brightness_headlights_on(void) {
+    return s_headlights_on;
+}
 static int s_ramp_to_pct = BRIGHTNESS_DAY_PCT;
 
 void brightness_prefs_load(void) {

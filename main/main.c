@@ -28,6 +28,7 @@
 #include "ui_state.h"
 #include "ui_offset.h"
 #include "display_units.h"
+#include "day_night.h"
 #include "wifi_files.h"
 #include "debug_level.h"
 #include "timezone.h"
@@ -108,6 +109,7 @@ void gauge_timer(lv_timer_t * t) {
 
     // Dims the backlight when the headlights are on.
     update_brightness();
+    day_night_update();     // RPMAFR day/night colours follow the headlights too
 
     gauge_data_t gd = gauge_data_snapshot();
 
@@ -267,6 +269,7 @@ static void build_ui(void) {
     timezone_init();        // Settings > Time Zone (needs ui_state)
     odo_set_init();         // Settings > OdoButton + Set Odo screen
     display_units_init();   // Settings > Speed / Odometer units (needs ui_state)
+    day_night_init();       // RPMAFR day/night palette (needs ui_init)
     ui_state_wire_screen_events();
     demo_ui_wire_events();
 

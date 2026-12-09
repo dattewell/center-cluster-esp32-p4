@@ -18,6 +18,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "debug_level.h"
+#include "day_night.h"
 
 static const char *TAG_TEMP = "TEMP_SENSOR";
 static const char *TAG_ADC = "ADC";
@@ -428,6 +429,7 @@ void adc_task(void *arg) {
 #define TEMP_COLOR_COLD       0x1E88E5
 #define TEMP_COLOR_OK         0x14A604
 #define TEMP_COLOR_HOT        0xF5D000
+#define TEMP_COLOR_HOT_DAY    0xB07800  // yellow is too faint on the day palette's cream
 #define TEMP_COLOR_VERY_HOT   0xF80303
 #define TEMP_COLOR_NO_READING 0x606060  // sender open/shorted
 
@@ -444,7 +446,7 @@ void adc_task(void *arg) {
 static uint32_t temp_band_color(float temp_c) {
     if (temp_c < TEMP_BAND_OK_C)        return TEMP_COLOR_COLD;
     if (temp_c < TEMP_BAND_HOT_C)       return TEMP_COLOR_OK;
-    if (temp_c <= TEMP_BAND_VERY_HOT_C) return TEMP_COLOR_HOT;
+    if (temp_c <= TEMP_BAND_VERY_HOT_C) return day_night_is_day() ? TEMP_COLOR_HOT_DAY : TEMP_COLOR_HOT;
     return TEMP_COLOR_VERY_HOT;
 }
 

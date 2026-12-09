@@ -178,7 +178,6 @@ void ui_MainSpeedo_screen_init(void)
     lv_obj_set_y(ui_Odometer6, 138);
     lv_obj_set_align(ui_Odometer6, LV_ALIGN_CENTER);
     lv_label_set_text(ui_Odometer6, "-");
-    lv_obj_set_clickable(ui_Odometer6, true);
     lv_obj_set_press_lock(ui_Odometer6, false);
     lv_obj_set_click_focusable(ui_Odometer6, false);
     lv_obj_set_gesture_bubble(ui_Odometer6, false);

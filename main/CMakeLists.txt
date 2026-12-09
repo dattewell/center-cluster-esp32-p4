@@ -24,6 +24,7 @@ idf_component_register(
         "timezone.c"
         "odo_set.c"
         "display_units.c"
+        "day_night.c"
         # SquareLine export - keep in step with ui/CMakeLists.txt after each re-export
         "ui/ui.c"
         "ui/ui_helpers.c"
@@ -39,7 +40,8 @@ idf_component_register(
         "ui/images/ui_img_gauge_backgroundkm_png.c"
         "ui/images/ui_img_gauge_needle_png.c"
         "ui/images/ui_img_tach_background_800_png.c"
-        "ui/images/ui_img_tach_scale_800_png.c"
+        "ui/images/ui_img_tach_scale_800_low_png.c"
+        "ui/images/ui_img_tach_scale_800_high_png.c"
         "ui/images/ui_img_thermometer_icon_dm_png.c"
         "ui/fonts/ui_font_DIN_1451__96.c"
         "ui/fonts/ui_font_DIN_1451_Mittelschrift_.c"

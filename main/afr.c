@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <ctype.h>
 #include "debug_level.h"
+#include "day_night.h"
 
 static const char *TAG_AFR = "AFR_SENSOR";
 
@@ -26,6 +27,9 @@ static const char *TAG_AFR = "AFR_SENSOR";
 #define AFR_STATUS_COLOR_BAD     0xF80303
 #define AFR_STATUS_COLOR_WARNING 0xE0954B
 #define AFR_STATUS_COLOR_COLD    0x1E88E5
+// The orange above is too faint on the day palette's cream background
+// (day_night.h), so the status text uses this instead in day mode.
+#define AFR_STATUS_COLOR_WARNING_DAY 0xB06010
 
 afr_temp_state_t afr_classify_temp(float temp_c) {
     if (temp_c < AFR_TEMP_HEATING_C)     return AFR_TEMP_STATE_COLD;
@@ -49,7 +53,8 @@ static uint32_t afr_temp_state_color(afr_temp_state_t state) {
     switch (state) {
         case AFR_TEMP_STATE_OPERATING:   return AFR_STATUS_COLOR_GOOD;
         case AFR_TEMP_STATE_WARNING_HOT:
-        case AFR_TEMP_STATE_HEATING:     return AFR_STATUS_COLOR_WARNING;
+        case AFR_TEMP_STATE_HEATING:
+            return day_night_is_day() ? AFR_STATUS_COLOR_WARNING_DAY : AFR_STATUS_COLOR_WARNING;
         case AFR_TEMP_STATE_COLD:        return AFR_STATUS_COLOR_COLD;
         default:                         return AFR_STATUS_COLOR_BAD;  // Too Hot
     }
@@ -167,6 +172,7 @@ void update_afr(float new_value, afr_temp_state_t afr_state) {
 // when force_blank is set. Keeps its own text-dedup cache as a local static.
 static void update_afr_status_label(afr_temp_state_t state, bool force_blank) {
     static char last_status_text[24] = "";
+    static bool last_day = false;
 
     char status_text[24];
     if (force_blank || state == AFR_TEMP_STATE_OPERATING) {
@@ -174,7 +180,10 @@ static void update_afr_status_label(afr_temp_state_t state, bool force_blank) {
     } else {
         snprintf(status_text, sizeof(status_text), "%s", afr_temp_state_word(state));
     }
-    if (strcmp(status_text, last_status_text) != 0) {
+    // Also redraw when day/night flips, so the colour follows the palette.
+    bool day = day_night_is_day();
+    if (strcmp(status_text, last_status_text) != 0 || day != last_day) {
+        last_day = day;
         lv_label_set_text(ui_AFRStatus, status_text);
         if (!force_blank) {
             lv_obj_set_style_text_color(ui_AFRStatus, lv_color_hex(afr_temp_state_color(state)), LV_PART_MAIN | LV_STATE_DEFAULT);
