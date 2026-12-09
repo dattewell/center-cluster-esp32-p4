@@ -20,6 +20,7 @@ lv_obj_t * ui_TempOulineDM = NULL;
 lv_obj_t * ui_TempV2 = NULL;
 lv_obj_t * ui_Temp1 = NULL;
 lv_obj_t * ui_Temp2 = NULL;
+lv_obj_t * ui_deg = NULL;
 // event funtions
 void ui_event_RPMAFR(lv_event_t * e)
 {
@@ -89,7 +90,7 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_width(ui_AfrV2, 120);
     lv_obj_set_height(ui_AfrV2, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_x(ui_AfrV2, 0);
-    lv_obj_set_y(ui_AfrV2, -138);
+    lv_obj_set_y(ui_AfrV2, -157);
     lv_obj_set_align(ui_AfrV2, LV_ALIGN_CENTER);
     lv_label_set_text(ui_AfrV2, "14.7");
     lv_obj_set_press_lock(ui_AfrV2, false);
@@ -142,7 +143,7 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_width(ui_AFRStatus, 200);
     lv_obj_set_height(ui_AFRStatus, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_x(ui_AFRStatus, 0);
-    lv_obj_set_y(ui_AFRStatus, -105);
+    lv_obj_set_y(ui_AFRStatus, -114);
     lv_obj_set_align(ui_AFRStatus, LV_ALIGN_CENTER);
     lv_label_set_text(ui_AFRStatus, "Heating");
     lv_obj_set_style_text_color(ui_AFRStatus, lv_color_hex(0xF60606), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -165,8 +166,8 @@ void ui_RPMAFR_screen_init(void)
     ui_AFRLabel = lv_label_create(ui_RPMAFR);
     lv_obj_set_width(ui_AFRLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_AFRLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_AFRLabel, 0);
-    lv_obj_set_y(ui_AFRLabel, -186);
+    lv_obj_set_x(ui_AFRLabel, 90);
+    lv_obj_set_y(ui_AFRLabel, -142);
     lv_obj_set_align(ui_AFRLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_AFRLabel, "AFR");
     lv_obj_set_style_text_color(ui_AFRLabel, lv_color_hex(0xB5B5B5), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -197,12 +198,12 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_scrollable(ui_TempOulineDM, false);
 
     ui_TempV2 = lv_label_create(ui_RPMAFR);
-    lv_obj_set_width(ui_TempV2, 107);
+    lv_obj_set_width(ui_TempV2, 125);
     lv_obj_set_height(ui_TempV2, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_TempV2, 74);
-    lv_obj_set_y(ui_TempV2, 183);
+    lv_obj_set_x(ui_TempV2, 49);
+    lv_obj_set_y(ui_TempV2, 179);
     lv_obj_set_align(ui_TempV2, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_TempV2, "56");
+    lv_label_set_text(ui_TempV2, "102");
     lv_obj_set_press_lock(ui_TempV2, false);
     lv_obj_set_click_focusable(ui_TempV2, false);
     lv_obj_set_gesture_bubble(ui_TempV2, false);
@@ -213,7 +214,7 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_scroll_chain(ui_TempV2, false);
     lv_obj_set_style_text_color(ui_TempV2, lv_color_hex(0xF2E6B0), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_opa(ui_TempV2, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_align(ui_TempV2, LV_TEXT_ALIGN_LEFT, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_TempV2, LV_TEXT_ALIGN_RIGHT, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(ui_TempV2, &ui_font_DSGE7_Classic_48, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_Temp1 = lv_obj_create(ui_RPMAFR);
@@ -239,6 +240,18 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_style_bg_opa(ui_Temp2, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_border_width(ui_Temp2, 0, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
+    ui_deg = lv_label_create(ui_RPMAFR);
+    lv_obj_set_width(ui_deg, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_deg, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_deg, 123);
+    lv_obj_set_y(ui_deg, 158);
+    lv_obj_set_align(ui_deg, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_deg, "o");
+    lv_obj_set_style_text_color(ui_deg, lv_color_hex(0xB5B5B5), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_deg, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_deg, LV_TEXT_ALIGN_CENTER, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_deg, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
+
     lv_obj_add_event_cb(ui_RPMAFR, ui_event_RPMAFR, LV_EVENT_ALL, NULL);
 
 }
@@ -263,5 +276,6 @@ void ui_RPMAFR_screen_destroy(void)
     ui_TempV2 = NULL;
     ui_Temp1 = NULL;
     ui_Temp2 = NULL;
+    ui_deg = NULL;
 
 }

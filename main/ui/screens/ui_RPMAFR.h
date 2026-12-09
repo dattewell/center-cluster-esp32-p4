@@ -29,6 +29,7 @@ extern lv_obj_t * ui_TempOulineDM;
 extern lv_obj_t * ui_TempV2;
 extern lv_obj_t * ui_Temp1;
 extern lv_obj_t * ui_Temp2;
+extern lv_obj_t * ui_deg;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus
