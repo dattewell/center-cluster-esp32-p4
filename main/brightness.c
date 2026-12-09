@@ -1,8 +1,7 @@
 #include "brightness.h"
-#include "pins.h"
+#include "headlights.h"
 #include "ui_state.h"
 #include "ui.h"
-#include "driver/gpio.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "bsp/esp-bsp.h"
@@ -10,13 +9,10 @@
 
 static const char *TAG_BRIGHTNESS = "BRIGHTNESS";
 
-//-------------Headlight sense (GPIO50) - dims the display at night-------------//
-// Board already has an external 4k7 pull-up (R18), so no internal pull is
-// strictly needed (app_main() sets one anyway - see its comment). Debounced
-// in software - a bad earth or a flash-to-pass must not flicker the display
-// - and brightness ramps smoothly between day/night levels rather than
-// stepping, per CLAUDE.md Sec.6's suggested behaviour.
-#define HEADLIGHT_DEBOUNCE_MS   300
+//-------------Backlight - dims the display while the headlights are on-------------//
+// Follows headlights_on() (headlights.c, already debounced) and ramps
+// smoothly between day/night levels rather than stepping, per CLAUDE.md
+// Sec.6's suggested behaviour.
 #define BRIGHTNESS_DAY_PCT      50   // matches the existing boot default
 #define BRIGHTNESS_NIGHT_PCT    40
 #define BRIGHTNESS_RAMP_MS      1000
@@ -37,12 +33,7 @@ static uint8_t s_brightness_night_pct = BRIGHTNESS_NIGHT_PCT;
 // display driver; the slider callback only ever adjusts the *target* this
 // function already reads on its next tick (within 10ms - gauge_timer's
 // period), never the driver itself.
-static bool s_headlights_on = false;
 static int s_ramp_from_pct = BRIGHTNESS_DAY_PCT;
-
-bool brightness_headlights_on(void) {
-    return s_headlights_on;
-}
 static int s_ramp_to_pct = BRIGHTNESS_DAY_PCT;
 
 void brightness_prefs_load(void) {
@@ -56,41 +47,35 @@ void brightness_prefs_load(void) {
     // update_brightness()'s ramp targets are compile-time-initialized above
     // (before any NVS value exists), so apply the real loaded day value to
     // them here, once, before gauge_timer's first tick ever reads them.
-    // s_headlights_on itself still correctly starts false/day-mode; only the
+    // headlights_on() itself still correctly starts false/day-mode; only the
     // day-mode *value* needed fixing up.
     s_ramp_from_pct = s_ramp_to_pct = s_brightness_day_pct;
 }
 
-// Reads the debounced headlight state and smoothly ramps display brightness
-// between day/night levels (HEADLIGHT_DEBOUNCE_MS/BRIGHTNESS_RAMP_MS above).
+// Follows the debounced headlight state and smoothly ramps display brightness
+// between day/night levels (BRIGHTNESS_RAMP_MS above).
 // Re-targeting mid-ramp (e.g. a quick on/off/on) starts from wherever the
 // brightness currently is, not the old target, so it never jumps.
 void update_brightness(void) {
-    static bool raw_last = false;
-    static int64_t debounce_since_ms = 0;
+    static bool last_headlights_on = false;   // matches headlights_on()'s start
     static int64_t ramp_start_ms = 0;
     static int last_applied_pct = -1;
 
     int64_t now_ms = esp_timer_get_time() / 1000;
-    bool raw_on = (gpio_get_level(HEADLIGHT_GPIO) == 0);   // active LOW
-
-    if (raw_on != raw_last) {
-        raw_last = raw_on;
-        debounce_since_ms = now_ms;
-    }
+    bool lights_on = headlights_on();
 
     int64_t elapsed = now_ms - ramp_start_ms;
     int current_pct = (elapsed >= BRIGHTNESS_RAMP_MS)
         ? s_ramp_to_pct
         : s_ramp_from_pct + (int)((int64_t)(s_ramp_to_pct - s_ramp_from_pct) * elapsed / BRIGHTNESS_RAMP_MS);
 
-    if ((now_ms - debounce_since_ms) >= HEADLIGHT_DEBOUNCE_MS && raw_on != s_headlights_on) {
-        s_headlights_on = raw_on;
+    if (lights_on != last_headlights_on) {
+        last_headlights_on = lights_on;
         s_ramp_from_pct = current_pct;
-        s_ramp_to_pct = s_headlights_on ? s_brightness_night_pct : s_brightness_day_pct;
+        s_ramp_to_pct = lights_on ? s_brightness_night_pct : s_brightness_day_pct;
         ramp_start_ms = now_ms;
         current_pct = s_ramp_from_pct;
-        ESP_LOGI(TAG_BRIGHTNESS, "headlights_on=%d -> ramping %d%% to %d%%", s_headlights_on, s_ramp_from_pct, s_ramp_to_pct);
+        ESP_LOGI(TAG_BRIGHTNESS, "headlights_on=%d -> ramping %d%% to %d%%", lights_on, s_ramp_from_pct, s_ramp_to_pct);
     }
 
     if (current_pct != last_applied_pct) {
@@ -130,7 +115,7 @@ static void brightness_slider_changed_cb(lv_event_t *e) {
     *ctx->pct_var = (uint8_t)value;
     lv_label_set_text_fmt(ctx->value_label, "%d", value);
 
-    if (ctx->is_day == !s_headlights_on) {
+    if (ctx->is_day == !headlights_on()) {
         s_ramp_from_pct = s_ramp_to_pct = value;
     }
 }

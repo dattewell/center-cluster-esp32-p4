@@ -48,6 +48,7 @@ idf_component_register(
         "sensors.c"
         "engine_display.c"
         "speedo.c"
+        "headlights.c"
         "brightness.c"
         "demo.c"
         "ui_state.c"

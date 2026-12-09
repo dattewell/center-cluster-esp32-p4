@@ -2,13 +2,14 @@
 #include <stdbool.h>
 
 // Day/night colouring for the RPMAFR screen, switched by the headlights
-// (the same debounced GPIO50 state that dims the backlight, brightness.c).
+// (headlights_on(), the same state that dims the backlight in brightness.c).
 //
 //   Night (headlights on): the colours designed in SquareLine.
 //   Day   (headlights off): cream background, dark brown text, lighter brown
-//                           captions; the tach markings and thermometer icon
-//                           are tinted brown. The red/amber tach zone and the
-//                           red needle keep their own colours.
+//                           captions, the day tach scale image
+//                           (ui_TachScaleDay instead of ui_TachScaleNight) and
+//                           the thermometer icon tinted brown. The red needle
+//                           keeps its own colour.
 //
 // MainSpeedo is not affected.
 
@@ -20,5 +21,5 @@ bool day_night_is_day(void);
 void day_night_init(void);
 
 // Applies the palette when the headlight state changes. Call every
-// gauge_timer tick, after update_brightness().
+// gauge_timer tick, after headlights_update().
 void day_night_update(void);

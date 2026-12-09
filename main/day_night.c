@@ -1,7 +1,7 @@
 // Day/night colouring for the RPMAFR screen - see day_night.h.
 
 #include "day_night.h"
-#include "brightness.h"
+#include "headlights.h"
 #include "lvgl.h"
 #include "ui.h"
 #include "esp_log.h"
@@ -23,7 +23,7 @@ static lv_color_t s_night_value_color[N_VALUES];
 static lv_color_t s_night_caption_color[N_CAPTIONS];
 static lv_color_t s_night_bg_color;
 
-// Starts true to match brightness.c, which starts in day mode (headlights
+// Starts true to match headlights.c, which starts in day mode (headlights
 // off) until the first debounced reading says otherwise.
 static bool s_is_day = true;
 static bool s_applied = false;
@@ -65,16 +65,18 @@ static void apply(bool day) {
         lv_obj_set_style_text_color(s_captions[i],
             day ? lv_color_hex(DAY_CAPTION_COLOR) : s_night_caption_color[i], sel);
     }
-    // Only the cream 0-4k markings are tinted; ui_TachScaleHigh (the
-    // red/amber zone) keeps its colours.
-    tint_image(ui_TachScaleLow, day, lv_color_hex(DAY_TEXT_COLOR));
+    // The tach scale has its own artwork for each palette (SquareLine:
+    // TachScaleDay / TachScaleNight, same position) - show one, hide the other.
+    lv_obj_set_hidden(ui_TachScaleDay, !day);
+    lv_obj_set_hidden(ui_TachScaleNight, day);
+    // The thermometer icon has one image, tinted brown for day.
     tint_image(ui_TempOulineDM, day, lv_color_hex(DAY_TEXT_COLOR));
 
     ESP_LOGI(TAG, "RPMAFR palette -> %s", day ? "day" : "night");
 }
 
 void day_night_update(void) {
-    bool day = !brightness_headlights_on();
+    bool day = !headlights_on();
     if (s_applied && day == s_is_day) return;
     s_is_day = day;
     s_applied = true;

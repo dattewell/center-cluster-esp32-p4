@@ -7,8 +7,8 @@
 
 lv_obj_t * ui_RPMAFR = NULL;
 lv_obj_t * ui_RpmD = NULL;
-lv_obj_t * ui_TachScaleLow = NULL;
-lv_obj_t * ui_TachScaleHigh = NULL;
+lv_obj_t * ui_TachScaleDay = NULL;
+lv_obj_t * ui_TachScaleNight = NULL;
 lv_obj_t * ui_AfrV2 = NULL;
 lv_obj_t * ui_SpeedV2 = NULL;
 lv_obj_t * ui_TimeV2 = NULL;
@@ -69,23 +69,21 @@ void ui_RPMAFR_screen_init(void)
     lv_obj_set_style_transform_pivot_x(ui_RpmD, 7, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_transform_pivot_y(ui_RpmD, 300, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    ui_TachScaleLow = lv_image_create(ui_RPMAFR);
-    lv_image_set_src(ui_TachScaleLow, &ui_img_tach_scale_800_low_png);
-    lv_obj_set_width(ui_TachScaleLow, LV_SIZE_CONTENT);   /// 1
-    lv_obj_set_height(ui_TachScaleLow, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_align(ui_TachScaleLow, LV_ALIGN_CENTER);
-    lv_obj_set_clickable(ui_TachScaleLow, true);
-    lv_obj_set_scrollable(ui_TachScaleLow, false);
+    ui_TachScaleDay = lv_image_create(ui_RPMAFR);
+    lv_image_set_src(ui_TachScaleDay, &ui_img_tach_scale_800_day_png);
+    lv_obj_set_width(ui_TachScaleDay, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_TachScaleDay, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_align(ui_TachScaleDay, LV_ALIGN_CENTER);
+    lv_obj_set_clickable(ui_TachScaleDay, true);
+    lv_obj_set_scrollable(ui_TachScaleDay, false);
 
-    ui_TachScaleHigh = lv_image_create(ui_RPMAFR);
-    lv_image_set_src(ui_TachScaleHigh, &ui_img_tach_scale_800_high_png);
-    lv_obj_set_width(ui_TachScaleHigh, LV_SIZE_CONTENT);   /// 1
-    lv_obj_set_height(ui_TachScaleHigh, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_TachScaleHigh, 247);
-    lv_obj_set_y(ui_TachScaleHigh, 57);
-    lv_obj_set_align(ui_TachScaleHigh, LV_ALIGN_CENTER);
-    lv_obj_set_clickable(ui_TachScaleHigh, true);
-    lv_obj_set_scrollable(ui_TachScaleHigh, false);
+    ui_TachScaleNight = lv_image_create(ui_RPMAFR);
+    lv_image_set_src(ui_TachScaleNight, &ui_img_tach_scale_800_night_png);
+    lv_obj_set_width(ui_TachScaleNight, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_TachScaleNight, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_align(ui_TachScaleNight, LV_ALIGN_CENTER);
+    lv_obj_set_clickable(ui_TachScaleNight, true);
+    lv_obj_set_scrollable(ui_TachScaleNight, false);
 
     ui_AfrV2 = lv_label_create(ui_RPMAFR);
     lv_obj_set_width(ui_AfrV2, 120);
@@ -264,8 +262,8 @@ void ui_RPMAFR_screen_destroy(void)
     // NULL screen variables
     ui_RPMAFR = NULL;
     ui_RpmD = NULL;
-    ui_TachScaleLow = NULL;
-    ui_TachScaleHigh = NULL;
+    ui_TachScaleDay = NULL;
+    ui_TachScaleNight = NULL;
     ui_AfrV2 = NULL;
     ui_SpeedV2 = NULL;
     ui_TimeV2 = NULL;

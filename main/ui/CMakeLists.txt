@@ -13,8 +13,8 @@ SET(SOURCES screens/ui_BootScreen.c
     images/ui_img_gauge_background_png.c
     images/ui_img_gauge_backgroundkm_png.c
     images/ui_img_gauge_needle_png.c
-    images/ui_img_tach_scale_800_low_png.c
-    images/ui_img_tach_scale_800_high_png.c
+    images/ui_img_tach_scale_800_day_png.c
+    images/ui_img_tach_scale_800_night_png.c
     images/ui_img_thermometer_icon_dm_png.c
     fonts/ui_font_DIN_1451_Mittelschrift_.c
     fonts/ui_font_DIN_1451__96.c

@@ -26,6 +26,7 @@
 #include "sensors.h"
 #include "engine_display.h"
 #include "speedo.h"
+#include "headlights.h"
 #include "brightness.h"
 #include "demo.h"
 #include "ui_state.h"
@@ -104,9 +105,10 @@ static void uart_init(uart_port_t uart_num, int txPin, int rxPin, int bufSize, i
 void gauge_timer(lv_timer_t * t) {
     update_odometer(odometer_get_meters());
 
-    // Dims the backlight when the headlights are on.
+    // Headlights on = night: dimmer backlight and the RPMAFR night palette.
+    headlights_update();    // debounced headlight state, used by the next two
     update_brightness();
-    day_night_update();     // RPMAFR day/night colours follow the headlights too
+    day_night_update();
 
     gauge_data_t gd = gauge_data_snapshot();
 
@@ -221,17 +223,6 @@ static void log_reset_reason(void) {
     ESP_LOGW(TAG_BOOT, "Reset reason %d: %s", (int)esp_reset_reason(), why);
 }
 
-// Sets up the pin that tells us whether the headlights are on.
-static void init_headlight_input(void) {
-    // Headlight sense input - open-collector opto with an external pull-up
-    // already on board (R18), so this internal one is redundant when the
-    // carrier board is connected. It matters on the bench with the carrier
-    // board unplugged: without it GPIO50 floats and can read LOW, which looks
-    // like "headlights on" and forces night brightness during dev/debug.
-    gpio_set_direction(HEADLIGHT_GPIO, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(HEADLIGHT_GPIO, GPIO_PULLUP_ONLY);
-}
-
 // Builds every screen and starts the timers that keep them updated.
 static void build_ui(void) {
     // taskLVGL (started inside bsp_display_start_with_config() above) can
@@ -319,7 +310,7 @@ void app_main(void) {
 
     start_sd_card_features();
     log_reset_reason();
-    init_headlight_input();
+    headlights_init();
     rpm_init();                 // ignition spark timing (RPM)
     voice_alert_init();         // speaker, for the spoken coolant warning
 

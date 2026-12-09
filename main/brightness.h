@@ -1,16 +1,13 @@
 #pragma once
 #include <stdbool.h>
 
-// Headlight sense is HEADLIGHT_GPIO (pins.h), active LOW per the H11L1 opto
-// (U6): HIGH = headlights off, LOW = on. Direction/pull is set up once in
-// app_main(); update_brightness() below does the actual reading.
+// Display backlight: day/night levels from the ui_Daytime/ui_Nightime
+// sliders (saved in NVS), switched by headlights_on() (headlights.h).
 
-// Reads the debounced headlight state and smoothly ramps display brightness
-// between day/night levels. Called every gauge_timer tick (10ms).
+// Smoothly ramps display brightness between the day/night levels when the
+// headlight state changes. Called every gauge_timer tick (10ms), after
+// headlights_update().
 void update_brightness(void);
-
-// Debounced headlight state (true = on), as used for dimming. Starts false.
-bool brightness_headlights_on(void);
 
 // Loads persisted day/night brightness into the runtime globals, falling
 // back to the compiled-in defaults if nothing's been saved yet. Must run
