@@ -9,12 +9,15 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_check.h"
+#include "esp_crc.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
@@ -33,6 +36,7 @@ static const char *TAG = "wifi_files";
 #define AP_CHANNEL        6
 #define AP_MAX_CLIENTS    2
 #define FILE_URI_PREFIX   "/file/"
+#define LOGS_ZIP_URI      "/logs.zip"
 #define SEND_CHUNK_BYTES  (16 * 1024)
 #define KEEP_NEWEST       10   // the web page's "delete the rest" button keeps this many of each kind
 
@@ -144,7 +148,9 @@ static esp_err_t list_handler(httpd_req_t *req) {
     snprintf(line, sizeof(line),
              "<form method=post action=/clear onsubmit=\"return confirm("
              "'Delete everything except the newest %d of each kind of file?')\">"
-             "<button>Keep newest %d, delete the rest</button></form><table>",
+             "<button>Keep newest %d, delete the rest</button></form>"
+             "<form method=get action=" LOGS_ZIP_URI ">"
+             "<button>Download all logs (.zip)</button></form><table>",
              KEEP_NEWEST, KEEP_NEWEST);
     httpd_resp_sendstr_chunk(req, line);
 
@@ -227,6 +233,164 @@ static esp_err_t file_handler(httpd_req_t *req) {
     return (err == ESP_OK) ? httpd_resp_send_chunk(req, NULL, 0) : err;
 }
 
+//------------------------------ all logs as one zip ------------------------------//
+// GET /logs.zip  - every .log file on the card in one zip, built while it is
+// sent: nothing extra is written to the card and only one file's chunk is in
+// memory at a time.
+//
+// Files are stored, not compressed. Each file's checksum and size go in a
+// "data descriptor" after its data rather than in the header before it, so
+// every file is read only once - and the debug log still being written comes
+// out consistent, as far as it had been saved when its turn came. Plain zip
+// (not zip64), so the whole download must stay under 4 GB; files that would
+// take it past that are left out.
+
+typedef struct { uint32_t crc, size, offset; } zip_entry_t;
+
+static bool is_log_file(const char *name) {
+    size_t n = strlen(name);
+    return n > 4 && strcasecmp(name + n - 4, ".log") == 0;
+}
+
+static uint8_t *put16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; return p + 2; }
+static uint8_t *put32(uint8_t *p, uint32_t v) {
+    p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; return p + 4;
+}
+
+// The files' date in the zip: now if the clock has been set from GPS, else
+// 1980-01-01 (the earliest a zip can hold). Card dates aren't used - see
+// read_files().
+static void zip_dos_time(uint16_t *dos_time, uint16_t *dos_date) {
+    time_t now = time(NULL);
+    struct tm t;
+    localtime_r(&now, &t);
+    if (t.tm_year + 1900 < 2024) {
+        *dos_time = 0;
+        *dos_date = (0 << 9) | (1 << 5) | 1;
+        return;
+    }
+    *dos_time = (t.tm_hour << 11) | (t.tm_min << 5) | (t.tm_sec / 2);
+    *dos_date = ((t.tm_year + 1900 - 1980) << 9) | ((t.tm_mon + 1) << 5) | t.tm_mday;
+}
+
+// Fields shared by a file's local header and its central-directory entry,
+// from "version needed" up to "file name length".
+static uint8_t *put_zip_common(uint8_t *p, uint16_t tm, uint16_t dt,
+                               uint32_t crc, uint32_t size, uint16_t name_len) {
+    p = put16(p, 20);        // version needed to extract (2.0)
+    p = put16(p, 0x0008);    // flags: sizes and checksum in the data descriptor
+    p = put16(p, 0);         // method: stored
+    p = put16(p, tm);
+    p = put16(p, dt);
+    p = put32(p, crc);
+    p = put32(p, size);      // compressed size (same: stored)
+    p = put32(p, size);
+    p = put16(p, name_len);
+    p = put16(p, 0);         // extra field length
+    return p;
+}
+
+static esp_err_t zip_send(httpd_req_t *req, const void *data, size_t len, uint32_t *total) {
+    *total += len;
+    return httpd_resp_send_chunk(req, data, len);
+}
+
+static esp_err_t logs_zip_handler(httpd_req_t *req) {
+    file_entry_t *files;
+    int n = read_files(&files);
+    if (n < 0) return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "No SD card found");
+
+    zip_entry_t *entries = heap_caps_calloc(n > 0 ? n : 1, sizeof(*entries), MALLOC_CAP_SPIRAM);
+    char *buf = heap_caps_malloc(SEND_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+    if (entries == NULL || buf == NULL) {
+        free(entries);
+        free(buf);
+        free_files(files, n);
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
+
+    uint16_t tm, dt;
+    zip_dos_time(&tm, &dt);
+    httpd_resp_set_type(req, "application/zip");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"mmdash_logs.zip\"");
+
+    esp_err_t err = ESP_OK;
+    uint32_t total = 0;
+    uint8_t hdr[64];
+    char path[300];
+    int count = 0;
+    for (int i = 0; i < n && err == ESP_OK; i++) {
+        zip_entry_t *e = &entries[i];
+        e->offset = UINT32_MAX;   // marks "not in the zip"
+        if (!is_log_file(files[i].name)) continue;
+        uint16_t name_len = strlen(files[i].name);
+        if (files[i].size < 0 || (uint64_t)total + files[i].size + name_len + 256 > 0xFFF00000ULL) continue;
+        snprintf(path, sizeof(path), BSP_SD_MOUNT_POINT "/%s", files[i].name);
+        FILE *f = fopen(path, "rb");
+        if (f == NULL) continue;
+
+        e->offset = total;
+        uint8_t *p = put32(hdr, 0x04034b50);   // local file header
+        p = put_zip_common(p, tm, dt, 0, 0, name_len);
+        err = zip_send(req, hdr, p - hdr, &total);
+        if (err == ESP_OK) err = zip_send(req, files[i].name, name_len, &total);
+
+        size_t got;
+        while (err == ESP_OK && (got = fread(buf, 1, SEND_CHUNK_BYTES, f)) > 0) {
+            e->crc = esp_crc32_le(e->crc, (const uint8_t *)buf, got);
+            e->size += got;
+            err = zip_send(req, buf, got, &total);
+        }
+        fclose(f);
+
+        p = put32(hdr, 0x08074b50);            // data descriptor
+        p = put32(p, e->crc);
+        p = put32(p, e->size);
+        p = put32(p, e->size);
+        if (err == ESP_OK) err = zip_send(req, hdr, p - hdr, &total);
+        count++;
+    }
+
+    // Central directory: one entry per file, then the end record.
+    uint32_t cd_start = total;
+    for (int i = 0; i < n && err == ESP_OK; i++) {
+        zip_entry_t *e = &entries[i];
+        if (e->offset == UINT32_MAX) continue;
+        uint16_t name_len = strlen(files[i].name);
+        uint8_t *p = put32(hdr, 0x02014b50);
+        p = put16(p, 20);                      // version made by (2.0, MS-DOS)
+        p = put_zip_common(p, tm, dt, e->crc, e->size, name_len);
+        p = put16(p, 0);                       // file comment length
+        p = put16(p, 0);                       // disk number
+        p = put16(p, 0);                       // internal attributes
+        p = put32(p, 0);                       // external attributes
+        p = put32(p, e->offset);
+        err = zip_send(req, hdr, p - hdr, &total);
+        if (err == ESP_OK) err = zip_send(req, files[i].name, name_len, &total);
+    }
+    if (err == ESP_OK) {
+        uint8_t *p = put32(hdr, 0x06054b50);   // end of central directory
+        p = put16(p, 0);
+        p = put16(p, 0);
+        p = put16(p, count);
+        p = put16(p, count);
+        p = put32(p, total - cd_start);
+        p = put32(p, cd_start);
+        p = put16(p, 0);                       // comment length
+        err = zip_send(req, hdr, p - hdr, &total);
+    }
+
+    free(buf);
+    free(entries);
+    free_files(files, n);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Logs zip: download stopped part way (%s)", esp_err_to_name(err));
+        return err;   // browser gave up
+    }
+    ESP_LOGI(TAG, "Logs zip: sent %d file(s), %lu bytes", count, (unsigned long)total);
+    return httpd_resp_send_chunk(req, NULL, 0);
+}
+
 static esp_err_t start_server(void) {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.uri_match_fn = httpd_uri_match_wildcard;
@@ -236,9 +400,11 @@ static esp_err_t start_server(void) {
     static const httpd_uri_t list = { .uri = "/", .method = HTTP_GET, .handler = list_handler };
     static const httpd_uri_t file = { .uri = FILE_URI_PREFIX "*", .method = HTTP_GET, .handler = file_handler };
     static const httpd_uri_t clear = { .uri = "/clear", .method = HTTP_POST, .handler = clear_handler };
+    static const httpd_uri_t logs_zip = { .uri = LOGS_ZIP_URI, .method = HTTP_GET, .handler = logs_zip_handler };
     httpd_register_uri_handler(s_server, &list);
     httpd_register_uri_handler(s_server, &file);
     httpd_register_uri_handler(s_server, &clear);
+    httpd_register_uri_handler(s_server, &logs_zip);
     return ESP_OK;
 }
 
