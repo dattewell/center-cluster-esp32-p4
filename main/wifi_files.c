@@ -150,7 +150,7 @@ static esp_err_t list_handler(httpd_req_t *req) {
              "'Delete everything except the newest %d of each kind of file?')\">"
              "<button>Keep newest %d, delete the rest</button></form>"
              "<form method=get action=" LOGS_ZIP_URI ">"
-             "<button>Download all logs (.zip)</button></form><table>",
+             "<button>Download all logs and crash dumps (.zip)</button></form><table>",
              KEEP_NEWEST, KEEP_NEWEST);
     httpd_resp_sendstr_chunk(req, line);
 
@@ -234,7 +234,7 @@ static esp_err_t file_handler(httpd_req_t *req) {
 }
 
 //------------------------------ all logs as one zip ------------------------------//
-// GET /logs.zip  - every .log file on the card in one zip, built while it is
+// GET /logs.zip  - every debug log and crash dump on the card in one zip, built while it is
 // sent: nothing extra is written to the card and only one file's chunk is in
 // memory at a time.
 //
@@ -247,9 +247,12 @@ static esp_err_t file_handler(httpd_req_t *req) {
 
 typedef struct { uint32_t crc, size, offset; } zip_entry_t;
 
-static bool is_log_file(const char *name) {
+// Debug logs (dashrpm_debug_NNNN.log) and crash dumps (coredump_NNNN.elf,
+// debug_log.c).
+static bool is_zipped_file(const char *name) {
     size_t n = strlen(name);
-    return n > 4 && strcasecmp(name + n - 4, ".log") == 0;
+    return n > 4 && (strcasecmp(name + n - 4, ".log") == 0 ||
+                     strcasecmp(name + n - 4, ".elf") == 0);
 }
 
 static uint8_t *put16(uint8_t *p, uint16_t v) { p[0] = v; p[1] = v >> 8; return p + 2; }
@@ -322,7 +325,7 @@ static esp_err_t logs_zip_handler(httpd_req_t *req) {
     for (int i = 0; i < n && err == ESP_OK; i++) {
         zip_entry_t *e = &entries[i];
         e->offset = UINT32_MAX;   // marks "not in the zip"
-        if (!is_log_file(files[i].name)) continue;
+        if (!is_zipped_file(files[i].name)) continue;
         uint16_t name_len = strlen(files[i].name);
         if (files[i].size < 0 || (uint64_t)total + files[i].size + name_len + 256 > 0xFFF00000ULL) continue;
         snprintf(path, sizeof(path), BSP_SD_MOUNT_POINT "/%s", files[i].name);
