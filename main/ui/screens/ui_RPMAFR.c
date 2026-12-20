@@ -177,8 +177,8 @@ void ui_RPMAFR_screen_init(void)
     ui_AFRDoT = lv_obj_create(ui_RPMAFR);
     lv_obj_set_width(ui_AFRDoT, 25);
     lv_obj_set_height(ui_AFRDoT, 25);
-    lv_obj_set_x(ui_AFRDoT, -98);
-    lv_obj_set_y(ui_AFRDoT, 177);
+    lv_obj_set_x(ui_AFRDoT, 88);
+    lv_obj_set_y(ui_AFRDoT, -173);
     lv_obj_set_align(ui_AFRDoT, LV_ALIGN_CENTER);
     lv_obj_set_scrollable(ui_AFRDoT, false);
     lv_obj_set_style_bg_color(ui_AFRDoT, lv_color_hex(0x030303), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);

@@ -65,7 +65,7 @@ void ui_Settings1_screen_init(void)
     ui_SpeedLabel = lv_label_create(ui_Settings1);
     lv_obj_set_width(ui_SpeedLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_SpeedLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_SpeedLabel, -91);
+    lv_obj_set_x(ui_SpeedLabel, 0);
     lv_obj_set_y(ui_SpeedLabel, -213);
     lv_obj_set_align(ui_SpeedLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_SpeedLabel, "Speed");
@@ -76,7 +76,7 @@ void ui_Settings1_screen_init(void)
 
     ui_SpeedOption = lv_dropdown_create(ui_Settings1);
     lv_dropdown_set_options(ui_SpeedOption, "MPH\nKM/H");
-    lv_obj_set_width(ui_SpeedOption, 327);
+    lv_obj_set_width(ui_SpeedOption, 330);
     lv_obj_set_height(ui_SpeedOption, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_x(ui_SpeedOption, 0);
     lv_obj_set_y(ui_SpeedOption, -131);
@@ -91,7 +91,7 @@ void ui_Settings1_screen_init(void)
     ui_OdometerLabel = lv_label_create(ui_Settings1);
     lv_obj_set_width(ui_OdometerLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_OdometerLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_OdometerLabel, -53);
+    lv_obj_set_x(ui_OdometerLabel, 0);
     lv_obj_set_y(ui_OdometerLabel, -41);
     lv_obj_set_align(ui_OdometerLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_OdometerLabel, "Odometer");
@@ -103,7 +103,7 @@ void ui_Settings1_screen_init(void)
 
     ui_OdometerOption = lv_dropdown_create(ui_Settings1);
     lv_dropdown_set_options(ui_OdometerOption, "Miles\nKilometers");
-    lv_obj_set_width(ui_OdometerOption, 327);
+    lv_obj_set_width(ui_OdometerOption, 330);
     lv_obj_set_height(ui_OdometerOption, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_x(ui_OdometerOption, 0);
     lv_obj_set_y(ui_OdometerOption, 45);

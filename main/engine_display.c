@@ -25,10 +25,12 @@
 #define TEMP_COLOR_VERY_HOT   0xF80303
 #define TEMP_COLOR_NO_READING 0x606060  // sender open/shorted
 
-// Column geometry: height in px equals the temperature in C (0-100), and its
-// centre moves from y=250 at 0 C to y=200 at 100 C, proportionally - so the
-// bottom edge stays fixed at y=250 and the column grows upwards.
-#define TEMP_BAR_MAX_C        100
+// Column geometry: height is proportional to temperature, 0 px at 0 C up to
+// TEMP_BAR_MAX_PX at TEMP_BAR_MAX_C (55 C -> 50 px). Its centre moves from
+// y=250 at 0 C to y=200 at 110 C (225 at 55 C) - so the bottom edge stays
+// fixed and the column grows upwards.
+#define TEMP_BAR_MAX_C        110.0f
+#define TEMP_BAR_MAX_PX       100
 #define TEMP_BAR_Y_AT_0C      250
 
 // At or above this the column and bulb blink, TEMP_BLINK_MS on / off.
@@ -48,12 +50,14 @@ static void update_temp_thermometer(float temp_c, bool valid) {
 
     int height = 0;
     if (valid) {
-        height = (int)(temp_c + 0.5f);
-        if (height < 0) height = 0;
-        if (height > TEMP_BAR_MAX_C) height = TEMP_BAR_MAX_C;
+        float t = temp_c;
+        if (t < 0.0f) t = 0.0f;
+        if (t > TEMP_BAR_MAX_C) t = TEMP_BAR_MAX_C;
+        height = (int)(t * TEMP_BAR_MAX_PX / TEMP_BAR_MAX_C + 0.5f);
     }
     if (height != last_height) {
         lv_obj_set_height(ui_Temp1, height);
+        // y = 250 - height/2: 250 at 0 C, 225 at 55 C, 200 at 110 C.
         lv_obj_set_y(ui_Temp1, TEMP_BAR_Y_AT_0C - height / 2);
         last_height = height;
     }

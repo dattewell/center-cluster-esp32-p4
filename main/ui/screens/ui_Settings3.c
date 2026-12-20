@@ -87,7 +87,7 @@ void ui_Settings3_screen_init(void)
     lv_obj_set_width(ui_WifiLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_WifiLabel, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_x(ui_WifiLabel, 0);
-    lv_obj_set_y(ui_WifiLabel, -277);
+    lv_obj_set_y(ui_WifiLabel, -295);
     lv_obj_set_align(ui_WifiLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_WifiLabel, "Wifi");
     lv_obj_set_style_text_color(ui_WifiLabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -97,8 +97,8 @@ void ui_Settings3_screen_init(void)
     ui_WifiSwitch = lv_switch_create(ui_Settings3);
     lv_obj_set_width(ui_WifiSwitch, 125);
     lv_obj_set_height(ui_WifiSwitch, 60);
-    lv_obj_set_x(ui_WifiSwitch, 0);
-    lv_obj_set_y(ui_WifiSwitch, -210);
+    lv_obj_set_x(ui_WifiSwitch, 1);
+    lv_obj_set_y(ui_WifiSwitch, -219);
     lv_obj_set_align(ui_WifiSwitch, LV_ALIGN_CENTER);
 
     ui_WifiStatus = lv_label_create(ui_Settings3);
@@ -116,8 +116,8 @@ void ui_Settings3_screen_init(void)
     ui_DebugLabel = lv_label_create(ui_Settings3);
     lv_obj_set_width(ui_DebugLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_DebugLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_DebugLabel, -173);
-    lv_obj_set_y(ui_DebugLabel, 31);
+    lv_obj_set_x(ui_DebugLabel, 0);
+    lv_obj_set_y(ui_DebugLabel, 2);
     lv_obj_set_align(ui_DebugLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_DebugLabel, "Debug Level");
     lv_obj_set_style_text_color(ui_DebugLabel, lv_color_hex(0xFFFFFF),
@@ -129,8 +129,8 @@ void ui_Settings3_screen_init(void)
     lv_dropdown_set_options(ui_DebugLevel, "No Debug\nInformational\nFull Debug");
     lv_obj_set_width(ui_DebugLevel, 203);
     lv_obj_set_height(ui_DebugLevel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_DebugLevel, 97);
-    lv_obj_set_y(ui_DebugLevel, 30);
+    lv_obj_set_x(ui_DebugLevel, 0);
+    lv_obj_set_y(ui_DebugLevel, 79);
     lv_obj_set_align(ui_DebugLevel, LV_ALIGN_CENTER);
     lv_obj_set_scroll_on_focus(ui_DebugLevel, true);
     lv_obj_set_style_text_font(ui_DebugLevel, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -138,8 +138,8 @@ void ui_Settings3_screen_init(void)
     ui_TZlabel = lv_label_create(ui_Settings3);
     lv_obj_set_width(ui_TZlabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_TZlabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_TZlabel, -189);
-    lv_obj_set_y(ui_TZlabel, -70);
+    lv_obj_set_x(ui_TZlabel, 0);
+    lv_obj_set_y(ui_TZlabel, -132);
     lv_obj_set_align(ui_TZlabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_TZlabel, "Timezone");
     lv_obj_set_style_text_color(ui_TZlabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -149,9 +149,9 @@ void ui_Settings3_screen_init(void)
     ui_TimeZone = lv_dropdown_create(ui_Settings3);
     lv_dropdown_set_options(ui_TimeZone,
                             "UTC-11 American Samoa\nUTC-10 Hawaii\nUTC-9 Alaska\nUTC-8 Pacific (US, Canada)\nUTC-7 Mountain (US, Canada)\nUTC-7 Arizona\nUTC-6 Central (US, Canada)\nUTC-6 Mexico City, Central America\nUTC-5 Eastern (US, Canada)\nUTC-5 Bogota, Lima, Quito\nUTC-4 Atlantic (Canada)\nUTC-4 Caracas, La Paz\nUTC-4 Santiago\nUTC-3:30 Newfoundland\nUTC-3 Buenos Aires, Sao Paulo\nUTC-2 Mid-Atlantic\nUTC-1 Azores\nUTC+0 UTC\nUTC+0 London, Dublin, Lisbon\nUTC+0 Reykjavik, Accra\nUTC+1 Paris, Berlin, Rome, Madrid\nUTC+1 Lagos, West Africa\nUTC+2 Athens, Helsinki, Kyiv\nUTC+2 Cairo\nUTC+2 Jerusalem\nUTC+2 Johannesburg\nUTC+3 Moscow, Istanbul\nUTC+3 Riyadh, Nairobi\nUTC+3:30 Tehran\nUTC+4 Dubai\nUTC+4:30 Kabul\nUTC+5 Karachi, Tashkent\nUTC+5:30 India, Sri Lanka\nUTC+5:45 Kathmandu\nUTC+6 Dhaka\nUTC+6:30 Yangon\nUTC+7 Bangkok, Jakarta, Hanoi\nUTC+8 China, Singapore, Perth\nUTC+9 Japan, Korea\nUTC+9:30 Darwin\nUTC+9:30 Adelaide\nUTC+10 Brisbane\nUTC+10 Sydney, Melbourne, Hobart\nUTC+11 Noumea, Solomon Islands\nUTC+12 New Zealand\nUTC+12 Fiji\nUTC+12:45 Chatham Islands\nUTC+13 Tonga, Samoa");
-    lv_obj_set_width(ui_TimeZone, 363);
+    lv_obj_set_width(ui_TimeZone, 400);
     lv_obj_set_height(ui_TimeZone, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_TimeZone, 126);
+    lv_obj_set_x(ui_TimeZone, 0);
     lv_obj_set_y(ui_TimeZone, -71);
     lv_obj_set_align(ui_TimeZone, LV_ALIGN_CENTER);
     lv_obj_set_scroll_on_focus(ui_TimeZone, true);
