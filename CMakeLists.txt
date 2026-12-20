@@ -39,3 +39,13 @@ idf_build_set_property(COMPILE_OPTIONS "-I${IDF_PATH}/components/esp_driver_i2s/
 idf_build_set_property(COMPILE_OPTIONS "-I${IDF_PATH}/components/esp_hal_i2s/include" APPEND)
 
 project(center-cluster-esp32-p4)
+
+# LVGL 9.6 puts LV_ATTRIBUTE_FAST_MEM (= IRAM_ATTR, from
+# CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM) on both the header declaration and
+# the definition of its fast-path functions. IRAM_ATTR names its section
+# ".iram1.<__COUNTER__>", so the two get different names and GCC warns
+# "ignoring attribute 'section (.iram1.N)' because it conflicts with previous".
+# Harmless: GCC keeps the first, which is still IRAM. Silenced for LVGL only
+# (2026-12-20) so the warning still shows in our own code.
+idf_component_get_property(lvgl_lib lvgl__lvgl COMPONENT_LIB)
+target_compile_options(${lvgl_lib} PRIVATE -Wno-attributes)

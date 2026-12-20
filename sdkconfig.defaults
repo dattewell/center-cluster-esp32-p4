@@ -84,6 +84,11 @@ CONFIG_LV_USE_FONT_COMPRESSED=y
 # CONFIG_LV_USE_DEMO_BENCHMARK is not set
 # CONFIG_LV_USE_DEMO_STRESS is not set
 # CONFIG_LV_USE_DEMO_MUSIC is not set
+# Examples and the demo build switch off too (2026-12-20): left on, LVGL still
+# compiled ~327 example/demo objects that the linker then discarded. Written
+# as =n because "# ... is not set" lines are only comments in this file.
+CONFIG_LV_BUILD_EXAMPLES=n
+CONFIG_LV_BUILD_DEMOS=n
 CONFIG_IDF_EXPERIMENTAL_FEATURES=y
 CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=y
 CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
