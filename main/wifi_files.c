@@ -24,12 +24,14 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include "esp_vfs_fat.h"
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "lvgl.h"
 #include "ui.h"
 #include "wifi_files.h"
 #include "build_config.h"
+#include "debug_log.h"
 
 static const char *TAG = "wifi_files";
 
@@ -38,7 +40,6 @@ static const char *TAG = "wifi_files";
 #define FILE_URI_PREFIX   "/file/"
 #define LOGS_ZIP_URI      "/logs.zip"
 #define SEND_CHUNK_BYTES  (16 * 1024)
-#define KEEP_NEWEST       10   // the web page's "delete the rest" button keeps this many of each kind
 
 static QueueHandle_t s_requests;   // bool: true = turn on, false = turn off
 static httpd_handle_t s_server;
@@ -48,9 +49,9 @@ static bool s_wifi_ready;          // esp_wifi_init() done (only ever once)
 
 // The card's files, newest first. File dates on the card can't be trusted
 // (the clock is only set once GPS has the time, and log files are opened at
-// boot before that), so "newest" comes from the sequence number in the name (dashrpm_debug_0042.log, coredump_0003.elf). Files are
-// grouped by the part of the name before the number, so each kind is sorted
-// - and trimmed by "keep newest" - on its own.
+// boot before that), so "newest" comes from the sequence number in the name
+// (dashrpm_debug_0042.log, coredump_0003.elf). Each kind of file is listed
+// together, newest first within it.
 #define MAX_LISTED_FILES  512
 
 typedef struct { char *name; long size; } file_entry_t;
@@ -72,16 +73,6 @@ static int natural_cmp(const char *a, const char *b) {
 
 static int newest_first(const void *x, const void *y) {
     return natural_cmp(((const file_entry_t *)y)->name, ((const file_entry_t *)x)->name);
-}
-
-// Length of the "kind" part of a name: everything before the first digit.
-static size_t kind_len(const char *name) {
-    return strcspn(name, "0123456789");
-}
-
-static bool same_kind(const char *a, const char *b) {
-    size_t n = kind_len(a);
-    return n == kind_len(b) && strncmp(a, b, n) == 0;
 }
 
 // Reads the card's top folder into a newly allocated, sorted list.
@@ -136,6 +127,14 @@ static esp_err_t list_handler(httpd_req_t *req) {
         snprintf(msg, sizeof(msg), "<p><b>Deleted %s file(s).</b></p>", deleted);
         httpd_resp_sendstr_chunk(req, msg);
     }
+    // After a format, format_handler sends the browser back with ?formatted=ok|failed.
+    char formatted[8];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "formatted", formatted, sizeof(formatted)) == ESP_OK) {
+        httpd_resp_sendstr_chunk(req, strcmp(formatted, "ok") == 0
+            ? "<p><b>SD card formatted.</b></p>"
+            : "<p><b>Format FAILED - see the log. Try formatting the card on a computer.</b></p>");
+    }
 
     file_entry_t *files;
     int n = read_files(&files);
@@ -145,14 +144,16 @@ static esp_err_t list_handler(httpd_req_t *req) {
     }
 
     char line[640];
-    snprintf(line, sizeof(line),
-             "<form method=post action=/clear onsubmit=\"return confirm("
-             "'Delete everything except the newest %d of each kind of file?')\">"
-             "<button>Keep newest %d, delete the rest</button></form>"
+    httpd_resp_sendstr_chunk(req,
              "<form method=get action=" LOGS_ZIP_URI ">"
-             "<button>Download all logs and crash dumps (.zip)</button></form><table>",
-             KEEP_NEWEST, KEEP_NEWEST);
-    httpd_resp_sendstr_chunk(req, line);
+             "<button>Download all logs and crash dumps (.zip)</button></form>"
+             "<form method=post action=/clear onsubmit=\"return confirm("
+             "'Delete every file on the SD card? (The log being written now is kept.)')\">"
+             "<button>Clear SD card</button></form>"
+             "<form method=post action=/format onsubmit=\"return confirm("
+             "'Format the SD card? Everything on it is erased and the file system is "
+             "rebuilt. Takes a few seconds.')\">"
+             "<button>Format SD card</button></form><table>");
 
     for (int i = 0; i < n; i++) {
         snprintf(line, sizeof(line),
@@ -167,30 +168,44 @@ static esp_err_t list_handler(httpd_req_t *req) {
     return httpd_resp_sendstr_chunk(req, NULL);
 }
 
-// POST /clear  - deletes all but the newest KEEP_NEWEST files of each kind.
-// The debug log being written right now is always the newest of its kind, so
-// it's never deleted.
+// POST /clear  - deletes every file on the card except the debug log being
+// written right now (deleting an open file would damage the card's file
+// system; it goes at the next clear after a reboot).
 static esp_err_t clear_handler(httpd_req_t *req) {
     file_entry_t *files;
     int n = read_files(&files);
-    int deleted = 0, kept_of_kind = 0;
+    const char *keep = debug_log_current_name();
+    int deleted = 0;
     char path[300];
     for (int i = 0; i < n; i++) {
-        if (i == 0 || !same_kind(files[i].name, files[i - 1].name)) kept_of_kind = 0;
-        if (kept_of_kind < KEEP_NEWEST) {
-            kept_of_kind++;
-            continue;
-        }
+        if (strcmp(files[i].name, keep) == 0) continue;
         snprintf(path, sizeof(path), BSP_SD_MOUNT_POINT "/%s", files[i].name);
         if (remove(path) == 0) deleted++;
     }
     if (n >= 0) free_files(files, n);
-    ESP_LOGI(TAG, "Clear: deleted %d file(s)", deleted);
+    ESP_LOGW(TAG, "Clear SD card: deleted %d file(s)", deleted);   // W: logged at every Debug Level
 
     char location[32];
     snprintf(location, sizeof(location), "/?deleted=%d", deleted);
     httpd_resp_set_status(req, "303 See Other");
     httpd_resp_set_hdr(req, "Location", location);
+    return httpd_resp_send(req, NULL, 0);
+}
+
+// POST /format  - rebuilds the card's FAT file system from scratch, which
+// also repairs damage a plain delete can't (e.g. after the power cuts of
+// 2026-12). The debug log is closed first and a new one started after.
+static esp_err_t format_handler(httpd_req_t *req) {
+    debug_log_suspend();
+    esp_err_t err = (bsp_sdcard != NULL)
+        ? esp_vfs_fat_sdcard_format(BSP_SD_MOUNT_POINT, bsp_sdcard)
+        : ESP_ERR_INVALID_STATE;
+    debug_log_resume();
+    // Logged after resume, so it is the first line of the new log.
+    ESP_LOGW(TAG, "Format SD card: %s", esp_err_to_name(err));
+
+    httpd_resp_set_status(req, "303 See Other");
+    httpd_resp_set_hdr(req, "Location", err == ESP_OK ? "/?formatted=ok" : "/?formatted=failed");
     return httpd_resp_send(req, NULL, 0);
 }
 
@@ -403,11 +418,13 @@ static esp_err_t start_server(void) {
     static const httpd_uri_t list = { .uri = "/", .method = HTTP_GET, .handler = list_handler };
     static const httpd_uri_t file = { .uri = FILE_URI_PREFIX "*", .method = HTTP_GET, .handler = file_handler };
     static const httpd_uri_t clear = { .uri = "/clear", .method = HTTP_POST, .handler = clear_handler };
+    static const httpd_uri_t format = { .uri = "/format", .method = HTTP_POST, .handler = format_handler };
     static const httpd_uri_t logs_zip = { .uri = LOGS_ZIP_URI, .method = HTTP_GET, .handler = logs_zip_handler };
     httpd_register_uri_handler(s_server, &list);
     httpd_register_uri_handler(s_server, &file);
     httpd_register_uri_handler(s_server, &clear);
     httpd_register_uri_handler(s_server, &logs_zip);
+    httpd_register_uri_handler(s_server, &format);
     return ESP_OK;
 }
 

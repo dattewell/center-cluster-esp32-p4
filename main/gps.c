@@ -128,7 +128,7 @@ static void add_distance_to_odometer(float speed_mph, int sats_used, float hdop)
 // touch LVGL (see update_gps_debug_label). The time logged here is straight
 // from the satellites, in UTC.
 static void log_gps_status(bool has_fix, float speed_mph, int sats_used, float hdop) {
-    LOG_NOISY(TAG_GPS,
+    LOG_GPS(TAG_GPS,
             "GPS Fix: %s | Speed: %.0f MPH | Sats Used: %d | HDOP: %.1f | UTC Time: %02d:%02d:%02d",
             has_fix ? "YES" : "NO",
             speed_mph,
@@ -148,7 +148,7 @@ void gps_task(void *arg) {
         // Wait for the next chunk of text from the GPS module...
         int len = uart_read_bytes(GPS_UART_NUM, buf, sizeof(buf), portMAX_DELAY);
         if (len > 0) {
-            LOG_NOISY(TAG_GPS, "UART RX %d bytes: %.*s", len, len, (char *)buf);
+            LOG_GPS(TAG_GPS, "UART RX %d bytes: %.*s", len, len, (char *)buf);
         } else if (len < 0) {
             ESP_LOGW(TAG_GPS, "uart_read_bytes error: %d", len);
         }
@@ -167,7 +167,7 @@ void gps_task(void *arg) {
         int64_t now_ms = esp_timer_get_time() / 1000;
         if (now_ms - rate_window_start_ms >= 10000) {
             if (rate_window_start_ms != 0) {
-                LOG_NOISY(TAG_GPS, "GPS fixes per second: %.1f", speed_updates / 10.0f);
+                LOG_GPS(TAG_GPS, "GPS fixes per second: %.1f", speed_updates / 10.0f);
             }
             speed_updates = 0;
             rate_window_start_ms = now_ms;

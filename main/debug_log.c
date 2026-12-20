@@ -13,6 +13,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include <stdio.h>
 #include <unistd.h>
 
@@ -113,6 +114,11 @@ void relay_coredump_to_sd(void) {
 
 static FILE *s_debug_log_file = NULL;
 
+// Held while the writer task touches s_debug_log_file, and by
+// debug_log_suspend()/resume() while they close or reopen it - so the file
+// can be closed safely for the web page's "Format SD card" (wifi_files.c).
+static SemaphoreHandle_t s_file_lock = NULL;
+
 // Queue of formatted log lines, drained by debug_log_writer_task() below.
 // debug_log_tee_vprintf() runs synchronously on whatever task calls
 // ESP_LOGx - including taskLVGL itself, from LVGL event callbacks like
@@ -194,9 +200,13 @@ static void debug_log_writer_task(void *arg) {
         // Blocks here for up to 1s - either a line arrives (write it) or the
         // wait times out (fall through to the periodic flush/sync check
         // below regardless, so a quiet period still gets synced promptly).
-        if (xQueueReceive(s_debug_log_queue, line, pdMS_TO_TICKS(1000)) == pdTRUE) {
-            write_line_with_time(line);
+        bool got = xQueueReceive(s_debug_log_queue, line, pdMS_TO_TICKS(1000)) == pdTRUE;
+        xSemaphoreTake(s_file_lock, portMAX_DELAY);
+        if (s_debug_log_file == NULL) {          // suspended for a format: drop the line
+            xSemaphoreGive(s_file_lock);
+            continue;
         }
+        if (got) write_line_with_time(line);
 
         // fflush() alone isn't enough: it only pushes C stdio's buffer down
         // to FATFS, not FATFS's own dirty sectors and directory entry (file
@@ -211,6 +221,7 @@ static void debug_log_writer_task(void *arg) {
             fsync(fileno(s_debug_log_file));
             last_flush_us = now_us;
         }
+        xSemaphoreGive(s_file_lock);
     }
 }
 
@@ -220,7 +231,15 @@ static void debug_log_writer_task(void *arg) {
 // accumulate debug logs forever - a plain remove() on a file that was never
 // created (gaps from boots with no SD card, or older history predating this
 // scheme) just fails harmlessly, no need to check existence first.
-void debug_log_to_sd_init(void) {
+static char s_current_name[32];
+
+const char *debug_log_current_name(void) {
+    return s_current_name;
+}
+
+// Opens this boot's (or, after a format, the next) numbered log file and
+// removes the one that just aged out. False if the file couldn't be opened.
+static bool open_new_log_file(void) {
     uint32_t seq = nvs_next_seq("dbglog", TAG_DEBUGLOG);
 
     char path[64];
@@ -236,8 +255,15 @@ void debug_log_to_sd_init(void) {
     s_debug_log_file = fopen(path, "w");
     if (!s_debug_log_file) {
         ESP_LOGW(TAG_DEBUGLOG, "Couldn't open %s - continuing without file logging", path);
-        return;
+        return false;
     }
+    snprintf(s_current_name, sizeof(s_current_name), "dashrpm_debug_%04lu.log", (unsigned long)seq);
+    return true;
+}
+
+void debug_log_to_sd_init(void) {
+    s_file_lock = xSemaphoreCreateMutex();
+    if (!s_file_lock || !open_new_log_file()) return;
     s_debug_log_queue = xQueueCreate(DEBUG_LOG_QUEUE_DEPTH, DEBUG_LOG_LINE_MAX);
     if (!s_debug_log_queue) {
         ESP_LOGW(TAG_DEBUGLOG, "Couldn't create log queue - continuing without file logging");
@@ -248,4 +274,24 @@ void debug_log_to_sd_init(void) {
     // Low priority, alongside the other I/O tasks (build_config.h).
     xTaskCreatePinnedToCore(debug_log_writer_task, "debug_log_writer", 4096, NULL, 2, NULL, CORE_SENSORS);
     s_original_vprintf = esp_log_set_vprintf(debug_log_tee_vprintf);
+}
+
+void debug_log_suspend(void) {
+    if (!s_file_lock) return;
+    xSemaphoreTake(s_file_lock, portMAX_DELAY);
+    if (s_debug_log_file) {
+        fflush(s_debug_log_file);
+        fsync(fileno(s_debug_log_file));
+        fclose(s_debug_log_file);
+        s_debug_log_file = NULL;
+    }
+    s_current_name[0] = '\0';
+    xSemaphoreGive(s_file_lock);
+}
+
+void debug_log_resume(void) {
+    if (!s_file_lock || !s_debug_log_queue) return;   // file logging never started
+    xSemaphoreTake(s_file_lock, portMAX_DELAY);
+    if (!s_debug_log_file) open_new_log_file();
+    xSemaphoreGive(s_file_lock);
 }
