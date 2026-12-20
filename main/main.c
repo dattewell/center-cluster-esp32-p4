@@ -39,6 +39,7 @@
 #include "odo_set.h"
 #include "cpu_stats.h"
 #include "debug_log.h"
+#include "fuel_check.h"
 #include "odometer/odometer.h"
 
 // Application entry point.
@@ -287,6 +288,9 @@ static void start_background_tasks(void) {
     // AFR (air/fuel ratio) controller.
     uart_init(AFR_UART_NUM, AFR_TX_PIN, AFR_RX_PIN, AFR_UART_RX_BUF_BYTES, AFR_BAUD_RATE);
     xTaskCreatePinnedToCore(afr_task, "afr_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
+
+    // Settings > Debug Level > Fuel Check logger (idle at other levels).
+    xTaskCreatePinnedToCore(fuel_check_task, "fuel_check", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
 }
 
 //------------------------------ entry point ------------------------------//

@@ -58,6 +58,7 @@ idf_component_register(
         "ui_offset.c"
         "wifi_files.c"
         "debug_level.c"
+        "fuel_check.c"
         "timezone.c"
         "odo_set.c"
         "display_units.c"

@@ -54,6 +54,7 @@ double gps_get_lon(void);
 
 // Course over ground in degrees, or 0.0f when invalid.
 float gps_get_course_deg(void);
+float gps_get_altitude_m(void);   // metres above sea level, NAN if not valid
 
 /* =======================
    TIME (UTC)

@@ -1,3 +1,4 @@
+#include <math.h>
 #include <string.h>
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -152,6 +153,14 @@ double gps_get_lon(void){
     taskEXIT_CRITICAL(&gps_mux);
     return lon;
 }
+// Altitude above mean sea level from GGA. NAN when not valid.
+float gps_get_altitude_m(void){
+    taskENTER_CRITICAL(&gps_mux);
+    float m = gps.altitude.isValid() ? (float)gps.altitude.meters() : NAN;
+    taskEXIT_CRITICAL(&gps_mux);
+    return m;
+}
+
 float gps_get_course_deg(void){
     taskENTER_CRITICAL(&gps_mux);
     float deg = gps.course.isValid() ? gps.course.deg() : 0.0f;

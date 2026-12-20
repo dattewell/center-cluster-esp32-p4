@@ -12,7 +12,7 @@ static const char *NVS_KEY = "debug_level";
 
 // Set from here rather than in SquareLine, so the list always matches
 // debug_level_t whatever the export says. Same order as debug_level_t.
-#define DEBUG_LEVEL_OPTIONS "No Debug\nInformational\nFull Debug\nFull Debug Excl GPS"
+#define DEBUG_LEVEL_OPTIONS "No Debug\nInformational\nFull Debug\nFull Debug Excl GPS\nFuel Check"
 
 // Read from every task, written only from the LVGL task. A single aligned
 // int, so reads never see a half-written value.
@@ -45,7 +45,7 @@ static void dropdown_changed_cb(lv_event_t *e) {
 void debug_level_init(void) {
     uint8_t saved = DEBUG_LEVEL_DEFAULT;
     nvs_get_u8(ui_state_get_handle(), NVS_KEY, &saved);   // keeps the default if not saved yet
-    if (saved > DEBUG_LEVEL_FULL_EXCL_GPS) saved = DEBUG_LEVEL_DEFAULT;
+    if (saved > DEBUG_LEVEL_LAST) saved = DEBUG_LEVEL_DEFAULT;
 
     lv_dropdown_set_options(ui_DebugLevel, DEBUG_LEVEL_OPTIONS);
     apply((debug_level_t)saved);

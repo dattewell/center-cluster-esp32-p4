@@ -94,8 +94,13 @@ void update_afr_power_gate(int rpm) {
 }
 
 //-------------------------------AFR (14point7 Spartan)-------------------------------//
-#define AFR_POLL_PERIOD_MS      200
+#define AFR_POLL_PERIOD_MS      200   // 5 Hz: start-to-start, via xTaskDelayUntil
 #define AFR_RESPONSE_TIMEOUT_MS 300
+// A "G" reply is finished once the line has been quiet this long. One byte at
+// 9600 baud is ~1 ms, so 20 ms of silence is well past any gap inside a reply.
+// Before 2026-12-20 the poll read until its 300 ms timeout every time (the
+// reply never fills the 400-byte buffer), so 5 Hz was really ~2 Hz.
+#define AFR_REPLY_IDLE_MS       20
 
 // GETDEFINITIONS replies with one line per field, not a single field-name
 // list, e.g.:
@@ -216,6 +221,26 @@ static int afr_send_command(const char *cmd, uint8_t *buf, size_t buf_size) {
     return len;
 }
 
+// Like afr_send_command(), but returns as soon as the reply has finished:
+// waits up to AFR_RESPONSE_TIMEOUT_MS for the first bytes, then keeps reading
+// until the line has been quiet for AFR_REPLY_IDLE_MS. Used for the frequent
+// "G" poll; the one-off setup commands keep the plain full-timeout read.
+static int afr_send_command_fast(const char *cmd, uint8_t *buf, size_t buf_size) {
+    uart_flush_input(AFR_UART_NUM);   // drop any late bytes from a previous reply
+    uart_write_bytes(AFR_UART_NUM, cmd, strlen(cmd));
+
+    size_t len = 0;
+    TickType_t wait = pdMS_TO_TICKS(AFR_RESPONSE_TIMEOUT_MS);
+    while (len < buf_size - 1) {
+        int n = uart_read_bytes(AFR_UART_NUM, buf + len, buf_size - 1 - len, wait);
+        if (n <= 0) break;   // timed out: no reply, or the reply has finished
+        len += n;
+        wait = pdMS_TO_TICKS(AFR_REPLY_IDLE_MS);
+    }
+    buf[len] = '\0';
+    return (int)len;
+}
+
 // Sends an AFR setup command and logs its reply under `tag`, if any.
 static void afr_send_and_log(const char *cmd, const char *tag, uint8_t *buf, size_t buf_size) {
     if (afr_send_command(cmd, buf, buf_size) > 0) {
@@ -251,7 +276,7 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
 // Asks the controller for its current readings ("G") and publishes the AFR
 // and sensor temperature for the display.
 static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
-    if (afr_send_command("G\r\n", buf, buf_size) <= 0) return;   // no reply this time
+    if (afr_send_command_fast("G\r\n", buf, buf_size) <= 0) return;   // no reply this time
 
     afr_reading_t reading = {0};
     if (afr_parse_g_response((char *)buf, &reading)) {
@@ -279,6 +304,7 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
 void afr_task(void *arg) {
     uint8_t buf[400];
     bool setup_done = false;
+    TickType_t last_poll = xTaskGetTickCount();
 
     while (1) {
         if (!g_afr_enabled) {
@@ -290,10 +316,15 @@ void afr_task(void *arg) {
         if (!setup_done) {
             afr_run_setup_sequence(buf, sizeof(buf));
             setup_done = true;
+            last_poll = xTaskGetTickCount();
         }
 
         afr_poll_reading(buf, sizeof(buf));
 
-        vTaskDelay(pdMS_TO_TICKS(AFR_POLL_PERIOD_MS));
+        // Fixed start-to-start period, however long the reply took. If a poll
+        // overran (no reply: 300 ms timeout) this returns at once and re-syncs.
+        if (!xTaskDelayUntil(&last_poll, pdMS_TO_TICKS(AFR_POLL_PERIOD_MS))) {
+            last_poll = xTaskGetTickCount();
+        }
     }
 }
