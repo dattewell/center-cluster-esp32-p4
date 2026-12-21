@@ -78,8 +78,6 @@ void boot_to_last_screen_cb(lv_timer_t *timer) {
             break;
         default:
             _ui_screen_change(&ui_MainSpeedo, LV_SCREEN_LOAD_ANIM_FADE_ON, 100, 0, &ui_MainSpeedo_screen_init);
-            // g_demo_mode always starts false (see its declaration), so this
-            // always wants the real boot sweep at this point regardless.
             start_speedo_boot_sweep();
             break;
     }

@@ -1,4 +1,5 @@
 #include "afr.h"
+#include "sensors.h"
 #include "fuel_check.h"
 #include "pins.h"
 #include "shared_state.h"
@@ -33,7 +34,7 @@ afr_temp_state_t afr_classify_temp(float temp_c) {
 // The AFR widgets (afr_display.c) are hidden unless the Spartan has sent a valid reading
 // within AFR_COMMS_TIMEOUT_MS (about 15 polls). That covers the sensor being
 // powered off (engine stopped - nothing is polled), the unit not answering,
-// and a broken cable alike. Demo mode counts as connected.
+// and a broken cable alike.
 #define AFR_COMMS_TIMEOUT_MS  1000
 
 // Written by afr_task (core 1), read by gauge_timer (core 0). A single
@@ -47,7 +48,6 @@ static uint32_t now_ms32(void) {
 }
 
 bool afr_link_up(void) {
-    if (g_demo_mode) return true;
     return s_any_reply && (now_ms32() - s_last_reply_ms) <= AFR_COMMS_TIMEOUT_MS;
 }
 //--------------------------------------------------------------------//
@@ -56,6 +56,11 @@ bool afr_link_up(void) {
 //   ON : after RPM has stayed at/above RPM_MIN_RUNNING for RPM_QUALIFY_MS.
 //   OFF: after RPM has stayed below RPM_STOPPED_BELOW for RPM_STOPPED_HOLD_MS.
 // The two timers below remember when each condition started (-1 = not started).
+// When the engine started (RPM first reached RPM_MIN_RUNNING on the run that
+// powered the sensor on), for the slow-heat steps in afr_task(). -1 = not
+// running. Written by adc_task, read by afr_task.
+static volatile int64_t s_engine_started_ms = -1;
+
 void update_afr_power_gate(int rpm) {
     static int64_t qualifying_since_ms = -1;
     static int64_t stopped_since_ms = -1;
@@ -70,6 +75,7 @@ void update_afr_power_gate(int rpm) {
                 gpio_set_level(AFR_DEN_GPIO, 0);
                 qualifying_since_ms = -1;
                 stopped_since_ms = -1;
+                s_engine_started_ms = -1;
                 ESP_LOGI(TAG_AFR, "Engine stopped - AFR sensor powered off");
             }
         } else {
@@ -81,6 +87,7 @@ void update_afr_power_gate(int rpm) {
     if (rpm >= RPM_MIN_RUNNING) {
         if (qualifying_since_ms < 0) qualifying_since_ms = now_ms;
         if (now_ms - qualifying_since_ms >= RPM_QUALIFY_MS) {
+            s_engine_started_ms = qualifying_since_ms;
             g_afr_enabled = true;
             gpio_set_level(AFR_ENABLE_GPIO, 1);
             // CLAUDE.md Sec.4/Sec.11 step 8: DEN must be HIGH for the IS
@@ -270,6 +277,8 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     // guarantee the exhaust near the sensor bung is hot yet - this
     // tells the controller to wait (up to 10 min) for exhaust gas to
     // reach 350C before driving the heater, avoiding thermal shock.
+    // Always 3 at power-on, in case the Spartan saved a lower level from
+    // the last drive; afr_update_slow_heat() steps it down once warm.
     afr_send_and_log("SETSLOWHEAT3\r\n", "SETSLOWHEAT3", buf, buf_size);
 
     if (afr_send_command("GETDEFINITIONS\r\n", buf, buf_size) > 0) {
@@ -280,6 +289,42 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     }
 }
 
+// Slow-heat steps (decided 2026-12-21). Slow heat protects the sensor from
+// condensation on a cold engine but delays AFR by minutes, so once the engine
+// is clearly warm it is stepped down - never back up during the same run:
+//   3  at power-on (afr_run_setup_sequence)
+//   1  coolant above SLOWHEAT_WARM_C and engine running SLOWHEAT_1_AFTER_MS
+//   0  coolant above SLOWHEAT_WARM_C and engine running SLOWHEAT_0_AFTER_MS
+// Engine running time counts from when RPM first passed RPM_MIN_RUNNING, so
+// it includes the 30 s before the sensor was powered.
+#define SLOWHEAT_WARM_C        70.0f
+#define SLOWHEAT_1_AFTER_MS    (60 * 1000)
+#define SLOWHEAT_0_AFTER_MS    (5 * 60 * 1000)
+
+// Sends the next lower slow-heat level when its conditions are met. Returns
+// the level now in force. Call with the level last sent.
+static int afr_update_slow_heat(int level, uint8_t *buf, size_t buf_size) {
+    if (level == 0) return 0;
+    int64_t started = s_engine_started_ms;
+    if (started < 0) return level;
+    gauge_data_t d = gauge_data_snapshot();
+    if (!d.water_temp_valid || d.water_temp_c <= SLOWHEAT_WARM_C) return level;
+    float coolant_c = d.water_temp_c;
+
+    int64_t running_ms = esp_timer_get_time() / 1000 - started;
+    int want = level;
+    if (running_ms >= SLOWHEAT_0_AFTER_MS)      want = 0;
+    else if (running_ms >= SLOWHEAT_1_AFTER_MS) want = 1;
+    if (want >= level) return level;
+
+    char cmd[20];
+    snprintf(cmd, sizeof(cmd), "SETSLOWHEAT%d\r\n", want);
+    ESP_LOGI(TAG_AFR, "Coolant %.0fC, engine running %lld s - slow heat %d -> %d",
+             coolant_c, (long long)(running_ms / 1000), level, want);
+    afr_send_and_log(cmd, "SETSLOWHEAT", buf, buf_size);
+    return want;
+}
+
 // Asks the controller for its current readings ("G") and publishes the AFR
 // and sensor temperature for the display.
 static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
@@ -287,16 +332,11 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
 
     afr_reading_t reading = {0};
     if (afr_parse_g_response((char *)buf, &reading)) {
-        // The link is up whenever a valid reply arrives, demo mode or not.
         s_last_reply_ms = now_ms32();
         s_any_reply = true;
-        // In demo mode the screen shows demo_task's made-up values, so the
-        // real reading is not published (same rule as adc_task/gps_task).
-        if (!g_demo_mode) {
-            gauge_data_set_afr_pair(reading.afr_valid, reading.afr,
-                                     reading.temp_valid, reading.temp_c);
-            fuel_check_notify(FUEL_SRC_AFR);
-        }
+        gauge_data_set_afr_pair(reading.afr_valid, reading.afr,
+                                 reading.temp_valid, reading.temp_c);
+        fuel_check_notify(FUEL_SRC_AFR);
         LOG_NOISY(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
     } else {
         ESP_LOGW(TAG_AFR, "Unparsable G response: %s", (char *)buf);
@@ -312,6 +352,7 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
 void afr_task(void *arg) {
     uint8_t buf[400];
     bool setup_done = false;
+    int slow_heat = 3;
     TickType_t last_poll = xTaskGetTickCount();
 
     while (1) {
@@ -324,9 +365,11 @@ void afr_task(void *arg) {
         if (!setup_done) {
             afr_run_setup_sequence(buf, sizeof(buf));
             setup_done = true;
+            slow_heat = 3;
             last_poll = xTaskGetTickCount();
         }
 
+        slow_heat = afr_update_slow_heat(slow_heat, buf, sizeof(buf));
         afr_poll_reading(buf, sizeof(buf));
 
         // Fixed start-to-start period, however long the reply took. If a poll

@@ -12,8 +12,8 @@
 #
 # Left out on purpose:
 #   ui/ui_events.c      SquareLine's empty event stubs. The real handlers live
-#                       in our own files (ChangeDemoMode is in demo.c), and
-#                       compiling both would clash.
+#                       in our own files (ui_state.c etc.), and compiling both
+#                       would clash.
 #   ui/components/      empty leftover from the LVGL 8 export.
 #   ui/CMakeLists.txt   SquareLine's own build file - not used.
 #
@@ -50,7 +50,6 @@ idf_component_register(
         "speedo.c"
         "headlights.c"
         "brightness.c"
-        "demo.c"
         "ui_state.c"
         "cpu_stats.c"
         "debug_log.c"

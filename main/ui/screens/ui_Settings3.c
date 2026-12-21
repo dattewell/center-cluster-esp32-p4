@@ -6,8 +6,6 @@
 #include "../ui.h"
 
 lv_obj_t * ui_Settings3 = NULL;
-lv_obj_t * ui_DemoSwitch = NULL;
-lv_obj_t * ui_DemoLabel = NULL;
 lv_obj_t * ui_WifiLabel = NULL;
 lv_obj_t * ui_WifiSwitch = NULL;
 lv_obj_t * ui_WifiStatus = NULL;
@@ -38,24 +36,6 @@ void ui_event_Settings3(lv_event_t * e)
     }
 }
 
-void ui_event_DemoSwitch(lv_event_t * e)
-{
-    lv_event_code_t event_code = lv_event_get_code(e);
-
-    if(event_code == LV_EVENT_PRESSED) {
-        ChangeDemoMode(e);
-    }
-}
-
-void ui_event_WifiSwitch(lv_event_t * e)
-{
-    lv_event_code_t event_code = lv_event_get_code(e);
-
-    if(event_code == LV_EVENT_PRESSED) {
-        ChangeDemoMode(e);
-    }
-}
-
 // build funtions
 
 void ui_Settings3_screen_init(void)
@@ -65,29 +45,11 @@ void ui_Settings3_screen_init(void)
     lv_obj_set_style_bg_color(ui_Settings3, lv_color_hex(0x000000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_Settings3, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    ui_DemoSwitch = lv_switch_create(ui_Settings3);
-    lv_obj_set_width(ui_DemoSwitch, 125);
-    lv_obj_set_height(ui_DemoSwitch, 60);
-    lv_obj_set_x(ui_DemoSwitch, 0);
-    lv_obj_set_y(ui_DemoSwitch, 223);
-    lv_obj_set_align(ui_DemoSwitch, LV_ALIGN_CENTER);
-
-    ui_DemoLabel = lv_label_create(ui_Settings3);
-    lv_obj_set_width(ui_DemoLabel, LV_SIZE_CONTENT);   /// 1
-    lv_obj_set_height(ui_DemoLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_DemoLabel, 0);
-    lv_obj_set_y(ui_DemoLabel, 146);
-    lv_obj_set_align(ui_DemoLabel, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_DemoLabel, "Demo Mode");
-    lv_obj_set_style_text_color(ui_DemoLabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_opa(ui_DemoLabel, 255, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_text_font(ui_DemoLabel, &lv_font_montserrat_40, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
-
     ui_WifiLabel = lv_label_create(ui_Settings3);
     lv_obj_set_width(ui_WifiLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_WifiLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_WifiLabel, 0);
-    lv_obj_set_y(ui_WifiLabel, -295);
+    lv_obj_set_x(ui_WifiLabel, -2);
+    lv_obj_set_y(ui_WifiLabel, 60);
     lv_obj_set_align(ui_WifiLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_WifiLabel, "Wifi");
     lv_obj_set_style_text_color(ui_WifiLabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -97,8 +59,8 @@ void ui_Settings3_screen_init(void)
     ui_WifiSwitch = lv_switch_create(ui_Settings3);
     lv_obj_set_width(ui_WifiSwitch, 125);
     lv_obj_set_height(ui_WifiSwitch, 60);
-    lv_obj_set_x(ui_WifiSwitch, 1);
-    lv_obj_set_y(ui_WifiSwitch, -219);
+    lv_obj_set_x(ui_WifiSwitch, -2);
+    lv_obj_set_y(ui_WifiSwitch, 125);
     lv_obj_set_align(ui_WifiSwitch, LV_ALIGN_CENTER);
 
     ui_WifiStatus = lv_label_create(ui_Settings3);
@@ -116,8 +78,8 @@ void ui_Settings3_screen_init(void)
     ui_DebugLabel = lv_label_create(ui_Settings3);
     lv_obj_set_width(ui_DebugLabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_DebugLabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_DebugLabel, 0);
-    lv_obj_set_y(ui_DebugLabel, 2);
+    lv_obj_set_x(ui_DebugLabel, 5);
+    lv_obj_set_y(ui_DebugLabel, -58);
     lv_obj_set_align(ui_DebugLabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_DebugLabel, "Debug Level");
     lv_obj_set_style_text_color(ui_DebugLabel, lv_color_hex(0xFFFFFF),
@@ -127,10 +89,10 @@ void ui_Settings3_screen_init(void)
 
     ui_DebugLevel = lv_dropdown_create(ui_Settings3);
     lv_dropdown_set_options(ui_DebugLevel, "No Debug\nInformational\nFull Debug");
-    lv_obj_set_width(ui_DebugLevel, 203);
+    lv_obj_set_width(ui_DebugLevel, 400);
     lv_obj_set_height(ui_DebugLevel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_DebugLevel, 0);
-    lv_obj_set_y(ui_DebugLevel, 79);
+    lv_obj_set_x(ui_DebugLevel, 1);
+    lv_obj_set_y(ui_DebugLevel, -1);
     lv_obj_set_align(ui_DebugLevel, LV_ALIGN_CENTER);
     lv_obj_set_scroll_on_focus(ui_DebugLevel, true);
     lv_obj_set_style_text_font(ui_DebugLevel, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -138,8 +100,8 @@ void ui_Settings3_screen_init(void)
     ui_TZlabel = lv_label_create(ui_Settings3);
     lv_obj_set_width(ui_TZlabel, LV_SIZE_CONTENT);   /// 1
     lv_obj_set_height(ui_TZlabel, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_TZlabel, 0);
-    lv_obj_set_y(ui_TZlabel, -132);
+    lv_obj_set_x(ui_TZlabel, 1);
+    lv_obj_set_y(ui_TZlabel, -173);
     lv_obj_set_align(ui_TZlabel, LV_ALIGN_CENTER);
     lv_label_set_text(ui_TZlabel, "Timezone");
     lv_obj_set_style_text_color(ui_TZlabel, lv_color_hex(0xFFFFFF), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -152,7 +114,7 @@ void ui_Settings3_screen_init(void)
     lv_obj_set_width(ui_TimeZone, 400);
     lv_obj_set_height(ui_TimeZone, LV_SIZE_CONTENT);    /// 1
     lv_obj_set_x(ui_TimeZone, 0);
-    lv_obj_set_y(ui_TimeZone, -71);
+    lv_obj_set_y(ui_TimeZone, -117);
     lv_obj_set_align(ui_TimeZone, LV_ALIGN_CENTER);
     lv_obj_set_scroll_on_focus(ui_TimeZone, true);
     lv_obj_set_style_text_font(ui_TimeZone, &lv_font_montserrat_20, (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -160,8 +122,6 @@ void ui_Settings3_screen_init(void)
     lv_obj_set_style_text_font(lv_dropdown_get_list(ui_TimeZone), &lv_font_montserrat_18,
                                (lv_style_selector_t) LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    lv_obj_add_event_cb(ui_DemoSwitch, ui_event_DemoSwitch, LV_EVENT_ALL, NULL);
-    lv_obj_add_event_cb(ui_WifiSwitch, ui_event_WifiSwitch, LV_EVENT_ALL, NULL);
     lv_obj_add_event_cb(ui_Settings3, ui_event_Settings3, LV_EVENT_ALL, NULL);
 
 }
@@ -172,8 +132,6 @@ void ui_Settings3_screen_destroy(void)
 
     // NULL screen variables
     ui_Settings3 = NULL;
-    ui_DemoSwitch = NULL;
-    ui_DemoLabel = NULL;
     ui_WifiLabel = NULL;
     ui_WifiSwitch = NULL;
     ui_WifiStatus = NULL;

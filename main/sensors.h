@@ -5,8 +5,7 @@
 #define RPM_PULSES_PER_REV   2      // 4-cyl, 4-stroke: cylinders / 2
 #define RPM_SAMPLE_MS        50     // how often a fresh RPM figure is published for the display
 
-// RPM dial angle range, calibrated against the dial artwork. The max RPM is
-// also the top of demo.c's synthetic sweep.
+// RPM dial angle range, calibrated against the dial artwork.
 #define RPM_NEEDLE_ANGLE_0RPM     (-1300)
 #define RPM_NEEDLE_ANGLE_MAX_RPM  (1300)
 #define RPM_DIAL_MAX_RPM          6000
@@ -24,3 +23,4 @@ void rpm_init(void);
 // own cadences, updates the shared gauge data bus, and drives the AFR power
 // gate from each fresh RPM sample.
 void adc_task(void *arg);
+

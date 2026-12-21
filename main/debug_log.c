@@ -123,7 +123,7 @@ static SemaphoreHandle_t s_file_lock = NULL;
 // Queue of formatted log lines, drained by debug_log_writer_task() below.
 // debug_log_tee_vprintf() runs synchronously on whatever task calls
 // ESP_LOGx - including taskLVGL itself, from LVGL event callbacks like
-// ChangeDemoMode()/screen_loaded_cb(). Doing the actual SD write there
+// screen_loaded_cb(). Doing the actual SD write there
 // directly (even throttled) blocks that task on the write for however long
 // it takes - confirmed on the bench as touch/swipe becoming unresponsive
 // for a long stretch (and, once, an apparent full lockup) right at the

@@ -39,7 +39,6 @@
 //   alt_m     GPS altitude, metres - a climb loads the engine like
 //             acceleration does
 //   sats      GPS satellites in use (0 = speed not trustworthy)
-//   demo      1 when demo mode is on (values are made up)
 //
 // Once a minute a FUELSUM line gives the average, min and max AFR in each
 // phase over that minute, counting each valid AFR reading once, and how many
@@ -136,13 +135,13 @@ static void log_summary(void) {
 }
 
 static void log_header(bool kmh) {
-    ESP_LOGI(TAG, "hdr: time,up_s,new,rpm,%s,afr,phase,accel,rpm_per,coolant,lsu,sensor,alt_m,sats,demo",
+    ESP_LOGI(TAG, "hdr: time,up_s,new,rpm,%s,afr,phase,accel,rpm_per,coolant,lsu,sensor,alt_m,sats",
              kmh ? "kmh" : "mph");
 }
 
 static const char *sensor_state(const gauge_data_t *d, bool *afr_ok) {
     *afr_ok = false;
-    if (!g_afr_enabled && !g_demo_mode) return "OFF";
+    if (!g_afr_enabled) return "OFF";
     if (!afr_link_up()) return "NOLINK";
     switch (afr_classify_temp(d->afr_temp_c)) {
         case AFR_TEMP_STATE_COLD:        return "COLD";
@@ -282,9 +281,9 @@ void fuel_check_task(void *arg) {
         float alt = gps_get_altitude_m();
         if (!isnan(alt)) snprintf(alt_s, sizeof(alt_s), "%.0f", alt);
 
-        ESP_LOGI(TAG, "%s,%.3f,%s,%d,%.1f,%s,%s,%.1f,%s,%s,%.0f,%s,%s,%d,%d",
+        ESP_LOGI(TAG, "%s,%.3f,%s,%d,%.1f,%s,%s,%.1f,%s,%s,%.0f,%s,%s,%d",
                  time_s, now_ms / 1000.0, new_s, d.rpm, mph * unit, afr_s,
                  PHASE_NAMES[phase], accel_mph_s * unit, rpm_per_s, coolant_s,
-                 d.afr_temp_c, sensor, alt_s, gps_sats_used(), g_demo_mode ? 1 : 0);
+                 d.afr_temp_c, sensor, alt_s, gps_sats_used());
     }
 }

@@ -305,9 +305,7 @@ static void sample_coolant_temp(void) {
     int mv_water = sample_avg_adc1_mv(WATER_TEMP_ADC_CHANNEL, FILTER_SAMPLES_DEFAULT);
     float R_water = read_temp_resistance(mv_water);
     bool water_sensor_connected = (R_water != TEMP_R_INVALID);
-    if (!g_demo_mode) {
-        gauge_data_set_water_temp_valid(water_sensor_connected);
-    }
+    gauge_data_set_water_temp_valid(water_sensor_connected);
     if (!water_sensor_connected) return;
 
     float water_new = resistance_to_C(R_water);
@@ -321,12 +319,7 @@ static void sample_coolant_temp(void) {
     // so the needle glides instead of twitching.
     water_filtered = water_filtered * 0.95f + water_new * 0.05f;
 
-    if (!g_demo_mode) {
-        gauge_data_set_water_temp_c(water_filtered);
-    }
-
-    // Always given the REAL temperature, even in demo mode, so the demo sweep
-    // never sets off a spoken warning.
+    gauge_data_set_water_temp_c(water_filtered);
     voice_alert_coolant_update(water_filtered);
 
     // Log only when the whole-degree value changes.
@@ -343,18 +336,15 @@ static void sample_coolant_temp(void) {
 // logic see it (the heater only switches on once the engine is running).
 static void sample_rpm(void) {
     int rpm = rpm_read();
-    if (!g_demo_mode) {
-        // Rounded to the nearest RPM_DISPLAY_STEP for the screen.
-        int rpm_shown = ((rpm + RPM_DISPLAY_STEP / 2) / RPM_DISPLAY_STEP) * RPM_DISPLAY_STEP;
-        gauge_data_set_rpm(rpm_shown);
-        // Fuel Check log: one line per change, not per 50 ms sample.
-        static int last_notified_rpm = -1;
-        if (rpm_shown != last_notified_rpm) {
-            last_notified_rpm = rpm_shown;
-            fuel_check_notify(FUEL_SRC_RPM);
-        }
+    // Rounded to the nearest RPM_DISPLAY_STEP for the screen.
+    int rpm_shown = ((rpm + RPM_DISPLAY_STEP / 2) / RPM_DISPLAY_STEP) * RPM_DISPLAY_STEP;
+    gauge_data_set_rpm(rpm_shown);
+    // Fuel Check log: one line per change, not per 50 ms sample.
+    static int last_notified_rpm = -1;
+    if (rpm_shown != last_notified_rpm) {
+        last_notified_rpm = rpm_shown;
+        fuel_check_notify(FUEL_SRC_RPM);
     }
-    // Always given the REAL rpm, even in demo mode: this controls a real heater.
     update_afr_power_gate(rpm);
     // Log when the value changes, but no more than once a second.
     static int last_logged_rpm = INT32_MIN;
@@ -367,10 +357,6 @@ static void sample_rpm(void) {
 
 // Background task: measures coolant temperature and RPM, each on its own
 // schedule (temperature every 250 ms, RPM every RPM_SAMPLE_MS).
-//
-// Keeps measuring even in demo mode. Demo mode only stops the real values
-// being copied to the display (the "if (!g_demo_mode)" checks above), so the
-// real sensors and demo_task never fight over the same numbers.
 void adc_task(void *arg) {
     int64_t last_temp_ms = 0;
     int64_t last_rpm_ms  = 0;

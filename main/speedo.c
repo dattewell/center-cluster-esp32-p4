@@ -85,7 +85,7 @@ void update_speedo(float speed_mph, bool has_fix) {
         lv_label_set_text(ui_SpeedoValue, "--");
         lv_label_set_text(ui_SpeedV2, "--");
         // Park the needle at 0 while there is no fix (otherwise it stays
-        // wherever it was, e.g. mid-sweep from demo mode).
+        // wherever it was).
         set_needle_rotation(ui_SpeedoNeedle, SPEEDO_NEEDLE_REST_ANGLE);
         shown_mph = 0.0f;
         last_angle = SPEEDO_NEEDLE_REST_ANGLE;

@@ -190,14 +190,10 @@ void gps_task(void *arg) {
 
         if (has_fix) {
             speed_mph = gps_get_speed_mph();
-            // Demo mode only blocks the value shown on screen. The odometer
-            // below always follows real GPS movement.
-            if (!g_demo_mode) {
-                gauge_data_set_speed_mph(speed_mph);
-                if (new_speed) fuel_check_notify(FUEL_SRC_SPEED);
-            }
+            gauge_data_set_speed_mph(speed_mph);
+            if (new_speed) fuel_check_notify(FUEL_SRC_SPEED);
             add_distance_to_odometer(speed_mph, sats_used, hdop);
-        } else if (!g_demo_mode) {
+        } else {
             gauge_data_set_speed_mph(0);
         }
 

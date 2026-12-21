@@ -39,8 +39,7 @@ typedef enum {
 
 afr_temp_state_t afr_classify_temp(float temp_c);
 
-// True while the Spartan has sent a valid reading within the last second
-// (always true in demo mode). Drives whether the AFR widgets are shown.
+// True while the Spartan has sent a valid reading within the last second. Drives whether the AFR widgets are shown.
 bool afr_link_up(void);
 
 // Enables the AFR sensor's power once RPM has been sustained above

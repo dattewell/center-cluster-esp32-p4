@@ -4,7 +4,7 @@
 
 static gauge_data_t s_gauge_data;
 
-// Guards every field above. Written by adc_task/gps_task/afr_task/demo_task
+// Guards every field above. Written by adc_task/gps_task/afr_task
 // (all pinned to core 1) and read every 10ms by gauge_timer, which runs on
 // taskLVGL (pinned to core 0) - a plain spinlock (not a FreeRTOS mutex, cf.
 // odometer.c's odo_mutex) is the right tool here since every critical
@@ -28,9 +28,7 @@ gauge_data_t gauge_data_snapshot(void) {
 // needs to change together - naming the "lock, write, unlock" pattern once
 // instead of repeating it at every call site (each of which would otherwise
 // need to independently remember both the lock and which fields it's safe to
-// group into one critical section). Callers still decide their own
-// !g_demo_mode gating around these; that's a per-writer policy, not part of
-// what the lock is protecting.
+// group into one critical section).
 void gauge_data_set_speed_mph(float speed_mph) {
     taskENTER_CRITICAL(&s_gauge_data_mux);
     s_gauge_data.speed_mph = speed_mph;
@@ -67,14 +65,4 @@ void gauge_data_set_afr_pair(bool afr_valid, float afr,
     taskEXIT_CRITICAL(&s_gauge_data_mux);
 }
 
-// demo_task replaces all six fields together as one synthetic "frame" - takes
-// the already-computed struct so the critical section is just a single
-// assignment, not six.
-void gauge_data_set_all(const gauge_data_t *data) {
-    taskENTER_CRITICAL(&s_gauge_data_mux);
-    s_gauge_data = *data;
-    taskEXIT_CRITICAL(&s_gauge_data_mux);
-}
-
 volatile bool g_afr_enabled = false;
-volatile bool g_demo_mode = false;

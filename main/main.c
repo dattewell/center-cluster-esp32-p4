@@ -28,7 +28,6 @@
 #include "speedo.h"
 #include "headlights.h"
 #include "brightness.h"
-#include "demo.h"
 #include "ui_state.h"
 #include "ui_offset.h"
 #include "display_units.h"
@@ -45,7 +44,7 @@
 // Application entry point.
 //
 // Each subsystem lives in its own file (afr.c, gps.c, sensors.c, speedo.c,
-// brightness.c, demo.c, ui_state.c, cpu_stats.c, debug_log.c, odometer.c).
+// brightness.c, ui_state.c, cpu_stats.c, debug_log.c, odometer.c).
 // This file only does two things:
 //   1. app_main()    - the boot sequence, at the bottom of this file. Read
 //                      that first; it is a list of named steps.
@@ -61,7 +60,7 @@ static const char *TAG_BOOT = "BOOT";
 
 // Settings shared by every background task started in start_background_tasks().
 #define TASK_STACK_BYTES 4096
-#define TASK_PRIO_SENSOR 5   // adc / gps / afr / demo
+#define TASK_PRIO_SENSOR 5   // adc / gps / afr
 #define TASK_PRIO_SAVE   4   // odometer flash writes - slightly lower
 
 #define GAUGE_REFRESH_MS       10     // how often gauge_timer() runs
@@ -121,9 +120,7 @@ void gauge_timer(lv_timer_t * t) {
 
     update_water_temp(gd.water_temp_c, gd.water_temp_valid);
 
-    // Demo mode has no GPS, so it counts as "has a fix" to keep the speedo live.
-    bool speed_is_valid = g_demo_mode || gps_has_fix();
-    update_speedo(gd.speed_mph, speed_is_valid);
+    update_speedo(gd.speed_mph, gps_has_fix());
 
     update_rpm(gd.rpm);
 
@@ -246,7 +243,6 @@ static void build_ui(void) {
 
     ui_init();
     ui_offset_init();   // shift every screen to line up with the bezel (ui_offset.h)
-    demo_badge_init();
     cpu_stats_init();
     ui_state_init();
     brightness_prefs_load();
@@ -258,7 +254,6 @@ static void build_ui(void) {
     display_units_init();   // Settings > Speed / Odometer units (needs ui_state)
     day_night_init();       // RPMAFR day/night palette (needs ui_init)
     ui_state_wire_screen_events();
-    demo_ui_wire_events();
 
     lv_timer_create(gauge_timer, GAUGE_REFRESH_MS, NULL);
     lv_timer_create(boot_to_last_screen_cb, BOOT_SCREEN_SHOW_MS, NULL);
@@ -274,11 +269,6 @@ static void start_background_tasks(void) {
     // Settings > Debug Level > Fuel Check logger (idle at other levels).
     // Before the sensor tasks, which wake it with each new reading.
     xTaskCreatePinnedToCore(fuel_check_task, "fuel_check", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
-
-    // demo_task always runs, alongside the three real sensor tasks. The
-    // Settings-screen demo switch (g_demo_mode) only decides whose values
-    // reach the screen - see each task for how it checks the switch.
-    xTaskCreatePinnedToCore(demo_task, "demo_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
 
     // Coolant temperature + RPM.
     xTaskCreatePinnedToCore(adc_task, "adc_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);

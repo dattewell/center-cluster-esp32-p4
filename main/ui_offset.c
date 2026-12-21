@@ -8,7 +8,7 @@
 // nothing overwrites it. If a SquareLine animation ever starts using
 // translate, switch to lv_obj_get_x_aligned()/lv_obj_get_y_aligned() + offset.
 //
-// Objects on lv_layer_top() (demo badge, CPU stats) aren't on a screen, so
+// Objects on lv_layer_top() (CPU stats) aren't on a screen, so
 // they don't move.
 
 #include "ui_offset.h"

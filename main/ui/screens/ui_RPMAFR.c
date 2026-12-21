@@ -218,9 +218,9 @@ void ui_RPMAFR_screen_init(void)
 
     ui_Temp1 = lv_obj_create(ui_RPMAFR);
     lv_obj_set_width(ui_Temp1, 15);
-    lv_obj_set_height(ui_Temp1, 100);
+    lv_obj_set_height(ui_Temp1, 50);
     lv_obj_set_x(ui_Temp1, -37);
-    lv_obj_set_y(ui_Temp1, 200);
+    lv_obj_set_y(ui_Temp1, 225);
     lv_obj_set_align(ui_Temp1, LV_ALIGN_CENTER);
     lv_obj_set_scrollable(ui_Temp1, false);
     lv_obj_set_style_bg_color(ui_Temp1, lv_color_hex(0xFF0000), (lv_style_selector_t)LV_PART_MAIN | LV_STATE_DEFAULT);
