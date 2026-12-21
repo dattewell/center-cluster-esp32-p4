@@ -715,3 +715,44 @@ targets v3.x, and IRAM fast-mem is now enabled and working. Only revisit this if
 firmware is ever built for a v1.x module again.
 
 
+
+---
+
+## 15. Dependency maintenance — check `dependencies.lock` regularly
+
+`dependencies.lock` pins the exact version of every managed component
+(`managed_components/` is regenerated from it). Several display freezes traced
+to the LVGL adapter, and upstream fixes there land often. So **check for
+updates about once a month, and before chasing any new display or stability
+bug.**
+
+### Components that matter most
+
+| Component | Why |
+|---|---|
+| `espressif/esp_lvgl_adapter` | Owns the LVGL task, DSI flush and frame-buffer handover. Freeze/deadlock fixes land here (0.7.3 races, 0.7.4 flush deadlock) |
+| `waveshare/esp32_p4_wifi6_touch_lcd_xc` | BSP: panel timing, DSI clock, SD card, backlight |
+| `lvgl/lvgl` | Pinned to `9.6.*` in `main/idf_component.yml` to match SquareLine Studio 1.6.3 exports. Do not move to 9.7+ until SquareLine exports for it |
+| `espressif/esp_hosted`, `esp_wifi_remote` | Wi-Fi via the C6; pinned to Waveshare's versions for IDF 5.5 |
+
+### How to check
+
+1. Confirm the working tree is clean and **no other build is running**
+   (`pgrep -fl "ninja|cmake"`). Two builds in the same `build/` folder corrupt
+   each other — it shows up as "file truncated" or a failed `sections.ld`.
+2. Run `idf.py update-dependencies`.
+3. `git diff dependencies.lock` — list every version change. Read the
+   `CHANGELOG.md` of each changed component in `managed_components/` for
+   API changes and fixes relevant to this board.
+4. Full clean and build. Fix new warnings in `main/` only.
+5. Commit the lock change **on its own** before flashing, with the versions in
+   the message, so a later coredump can be matched to the exact build and the
+   update can be reverted with `git checkout <commit> -- dependencies.lock sdkconfig`.
+6. Test on the car and compare with the previous drive's logs (health-check
+   restarts, reset reasons) before changing anything else.
+
+### Version history
+
+| Date | Change |
+|---|---|
+| 2026-12-21 | esp_lvgl_adapter 0.6.4 → 0.8.0~1, lvgl 9.6.0~1 → 9.6.1, Waveshare BSP 3.0.1 → 3.0.2 |
