@@ -192,7 +192,7 @@ dependencies:
       type: service
     version: 1.0.1
   espressif/esp_lvgl_adapter:
-    component_hash: bcb316bedda9e934d32567082a969a8e8f8f406dd32d23c359a299249dc18e81
+    component_hash: d847dad12740c7537d65043171843d70ec490c492c7df9cf3a6915d85f761c37
     dependencies:
     - name: espressif/button
       registry_url: https://components.espressif.com
@@ -220,7 +220,7 @@ dependencies:
       version: 1.*
     - name: idf
       require: private
-      version: '>=5.5'
+      version: '>=5.5.5'
     - name: lvgl/lvgl
       registry_url: https://components.espressif.com
       require: private
@@ -228,7 +228,7 @@ dependencies:
     source:
       registry_url: https://components.espressif.com
       type: service
-    version: 0.6.4
+    version: 0.8.0~1
   espressif/esp_mmap_assets:
     component_hash: 42310c362596de2a37248c2937b1754bc29cd0356b9839e2a77cf791e6bcdde1
     dependencies:
@@ -355,7 +355,7 @@ dependencies:
       type: idf
     version: 5.5.7
   lvgl/lvgl:
-    component_hash: 7d82410747bbfb319531449749e940f440f8414f041f9eaba13f0d1dd7f58cdd
+    component_hash: 86513f796e0ea4ffdff9f59463996e174aa76ffcd45ff2456f425db0ef6c722b
     dependencies:
     - name: espressif/freetype
       registry_url: https://components.espressif.com
@@ -384,9 +384,9 @@ dependencies:
     source:
       registry_url: https://components.espressif.com/
       type: service
-    version: 9.6.0~1
+    version: 9.6.1
   waveshare/esp32_p4_wifi6_touch_lcd_xc:
-    component_hash: e7a07d2556e2aab26e17533ef1cc5f7574d57303f395c5ec9c8e36ee8742496d
+    component_hash: 3e5885e09a017c1c2caeb5e7bd524d5231fb7d377b855b7a48e802283e5a2bc5
     dependencies:
     - name: espressif/esp_codec_dev
       registry_url: https://components.espressif.com
@@ -403,10 +403,10 @@ dependencies:
     - name: espressif/esp_lvgl_adapter
       registry_url: https://components.espressif.com
       require: public
-      version: ~0.6
+      version: '>=0.8.0'
     - name: idf
       require: private
-      version: '>=5.5'
+      version: '>=5.5.5'
     - name: lvgl/lvgl
       registry_url: https://components.espressif.com
       require: private
@@ -422,7 +422,7 @@ dependencies:
       type: service
     targets:
     - esp32p4
-    version: 3.0.1
+    version: 3.0.2
 direct_dependencies:
 - chmorgan/esp-audio-player
 - chmorgan/esp-file-iterator
@@ -431,6 +431,6 @@ direct_dependencies:
 - idf
 - lvgl/lvgl
 - waveshare/esp32_p4_wifi6_touch_lcd_xc
-manifest_hash: e72a98a23cf0619659ff5f0191d77febec3971c1054affe051e14b9c66694786
+manifest_hash: 3a74df7a06a688022d0496d9a76764ef98ced266bb42f30ec8d141c1f267be09
 target: esp32p4
 version: 2.0.0
