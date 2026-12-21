@@ -1,4 +1,5 @@
 #include "sensors.h"
+#include "fuel_check.h"
 #include "pins.h"
 #include "shared_state.h"
 #include "afr.h"
@@ -346,6 +347,12 @@ static void sample_rpm(void) {
         // Rounded to the nearest RPM_DISPLAY_STEP for the screen.
         int rpm_shown = ((rpm + RPM_DISPLAY_STEP / 2) / RPM_DISPLAY_STEP) * RPM_DISPLAY_STEP;
         gauge_data_set_rpm(rpm_shown);
+        // Fuel Check log: one line per change, not per 50 ms sample.
+        static int last_notified_rpm = -1;
+        if (rpm_shown != last_notified_rpm) {
+            last_notified_rpm = rpm_shown;
+            fuel_check_notify(FUEL_SRC_RPM);
+        }
     }
     // Always given the REAL rpm, even in demo mode: this controls a real heater.
     update_afr_power_gate(rpm);

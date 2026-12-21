@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 // Copies a pending flash core dump out to a uniquely-numbered file on the SD
 // card (if mounted), then erases it from flash. Call once from app_main(),
@@ -19,3 +20,8 @@ void debug_log_resume(void);
 // card, in addition to the normal UART console. Call once from app_main(),
 // after a successful bsp_sdcard_mount().
 void debug_log_to_sd_init(void);
+
+// Lines not written to the SD card because the writer fell behind (queue
+// full) since the last reset. Shown in Fuel Check's per-minute summary.
+uint32_t debug_log_dropped(void);
+void debug_log_reset_dropped(void);

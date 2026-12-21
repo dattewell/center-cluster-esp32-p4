@@ -271,6 +271,10 @@ static void build_ui(void) {
 static void start_background_tasks(void) {
     xTaskCreatePinnedToCore(odometer_save_task, "odometer_save", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
 
+    // Settings > Debug Level > Fuel Check logger (idle at other levels).
+    // Before the sensor tasks, which wake it with each new reading.
+    xTaskCreatePinnedToCore(fuel_check_task, "fuel_check", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
+
     // demo_task always runs, alongside the three real sensor tasks. The
     // Settings-screen demo switch (g_demo_mode) only decides whose values
     // reach the screen - see each task for how it checks the switch.
@@ -288,9 +292,6 @@ static void start_background_tasks(void) {
     // AFR (air/fuel ratio) controller.
     uart_init(AFR_UART_NUM, AFR_TX_PIN, AFR_RX_PIN, AFR_UART_RX_BUF_BYTES, AFR_BAUD_RATE);
     xTaskCreatePinnedToCore(afr_task, "afr_task", TASK_STACK_BYTES, NULL, TASK_PRIO_SENSOR, NULL, CORE_SENSORS);
-
-    // Settings > Debug Level > Fuel Check logger (idle at other levels).
-    xTaskCreatePinnedToCore(fuel_check_task, "fuel_check", TASK_STACK_BYTES, NULL, TASK_PRIO_SAVE, NULL, CORE_SENSORS);
 }
 
 //------------------------------ entry point ------------------------------//

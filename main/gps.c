@@ -1,4 +1,5 @@
 #include "gps.h"
+#include "fuel_check.h"
 #include "pins.h"
 #include "shared_state.h"
 #include "speedo.h"
@@ -163,7 +164,8 @@ void gps_task(void *arg) {
         // gps_get_speed_mph() below, which clears the "updated" flag.
         static int speed_updates = 0;
         static int64_t rate_window_start_ms = 0;
-        if (gps_speed_updated()) speed_updates++;
+        bool new_speed = gps_speed_updated();
+        if (new_speed) speed_updates++;
         int64_t now_ms = esp_timer_get_time() / 1000;
         if (now_ms - rate_window_start_ms >= 10000) {
             if (rate_window_start_ms != 0) {
@@ -192,6 +194,7 @@ void gps_task(void *arg) {
             // below always follows real GPS movement.
             if (!g_demo_mode) {
                 gauge_data_set_speed_mph(speed_mph);
+                if (new_speed) fuel_check_notify(FUEL_SRC_SPEED);
             }
             add_distance_to_odometer(speed_mph, sats_used, hdop);
         } else if (!g_demo_mode) {

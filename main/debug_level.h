@@ -9,7 +9,7 @@
 //   CPU stats label    hidden        hidden         shown          shown                 hidden
 //   Log (serial + SD)  warnings and  key lines      everything     everything except the as Informational,
 //                      errors only                  (LOG_NOISY     GPS repeats (LOG_NOISY plus a FUEL line
-//                                                   and LOG_GPS)   yes, LOG_GPS no)      5x a second
+//                                                   and LOG_GPS)   yes, LOG_GPS no)      per new reading
 //
 // Excl GPS exists because the raw GPS bytes and per-fix status lines were
 // over 40% of a Full Debug log (2026-12-20). Fuel Check (2026-12-20) logs

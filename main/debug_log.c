@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
+#include "esp_heap_caps.h"
 #include <stdio.h>
 #include <unistd.h>
 
@@ -133,8 +134,15 @@ static SemaphoreHandle_t s_file_lock = NULL;
 // the queue's full, rather than ever blocking the caller), and a dedicated
 // low-priority task owns all the actual file I/O.
 #define DEBUG_LOG_LINE_MAX   160
-#define DEBUG_LOG_QUEUE_DEPTH 32
+// 256 lines (~40 KB, in PSRAM) rides out several seconds of SD card stall at
+// the Fuel Check level's ~40 lines/s. It was 32 (internal RAM) before
+// 2026-12-21, which overflowed in under a second at that rate.
+#define DEBUG_LOG_QUEUE_DEPTH 256
 static QueueHandle_t s_debug_log_queue = NULL;
+static volatile uint32_t s_dropped_lines;   // queue full: line not written to SD
+
+uint32_t debug_log_dropped(void) { return s_dropped_lines; }
+void debug_log_reset_dropped(void) { s_dropped_lines = 0; }
 
 // esp_log_set_vprintf() installs debug_log_tee_vprintf as the live log hook
 // and returns the previous one in the same call - there's an inherent window
@@ -160,7 +168,7 @@ static int debug_log_tee_vprintf(const char *fmt, va_list args) {
         // 0 timeout: drop the line rather than ever block the calling task -
         // losing an occasional debug line is fine, stalling taskLVGL (or any
         // other task) on a full queue is not.
-        xQueueSend(s_debug_log_queue, line, 0);
+        if (xQueueSend(s_debug_log_queue, line, 0) != pdTRUE) s_dropped_lines++;
     }
     va_end(args_copy);
     return ret;
@@ -264,7 +272,8 @@ static bool open_new_log_file(void) {
 void debug_log_to_sd_init(void) {
     s_file_lock = xSemaphoreCreateMutex();
     if (!s_file_lock || !open_new_log_file()) return;
-    s_debug_log_queue = xQueueCreate(DEBUG_LOG_QUEUE_DEPTH, DEBUG_LOG_LINE_MAX);
+    s_debug_log_queue = xQueueCreateWithCaps(DEBUG_LOG_QUEUE_DEPTH, DEBUG_LOG_LINE_MAX,
+                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!s_debug_log_queue) {
         ESP_LOGW(TAG_DEBUGLOG, "Couldn't create log queue - continuing without file logging");
         fclose(s_debug_log_file);

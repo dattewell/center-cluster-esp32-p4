@@ -1,4 +1,5 @@
 #include "afr.h"
+#include "fuel_check.h"
 #include "pins.h"
 #include "shared_state.h"
 #include "driver/gpio.h"
@@ -30,7 +31,7 @@ afr_temp_state_t afr_classify_temp(float temp_c) {
 
 //------------------------- AFR link status -------------------------//
 // The AFR widgets (afr_display.c) are hidden unless the Spartan has sent a valid reading
-// within AFR_COMMS_TIMEOUT_MS (5 polls). That covers the sensor being
+// within AFR_COMMS_TIMEOUT_MS (about 15 polls). That covers the sensor being
 // powered off (engine stopped - nothing is polled), the unit not answering,
 // and a broken cable alike. Demo mode counts as connected.
 #define AFR_COMMS_TIMEOUT_MS  1000
@@ -94,13 +95,19 @@ void update_afr_power_gate(int rpm) {
 }
 
 //-------------------------------AFR (14point7 Spartan)-------------------------------//
-#define AFR_POLL_PERIOD_MS      200   // 5 Hz: start-to-start, via xTaskDelayUntil
+// Start-to-start poll period, via xTaskDelayUntil. 20 ms is shorter than a
+// poll can take (a ~40-byte "G" reply alone is ~42 ms at 9600 baud, plus the
+// idle gap), so in practice the next poll goes out as soon as each reply is
+// in: ~15-18 readings a second. Was 200 ms (5 Hz) until 2026-12-21.
+#define AFR_POLL_PERIOD_MS      20
 #define AFR_RESPONSE_TIMEOUT_MS 300
 // A "G" reply is finished once the line has been quiet this long. One byte at
-// 9600 baud is ~1 ms, so 20 ms of silence is well past any gap inside a reply.
+// 9600 baud is ~1 ms, so 10 ms is ten byte-times of silence. If AFR or LSU
+// temperature start dropping out, the Spartan pauses inside its reply: raise
+// this (20 was the earlier value).
 // Before 2026-12-20 the poll read until its 300 ms timeout every time (the
 // reply never fills the 400-byte buffer), so 5 Hz was really ~2 Hz.
-#define AFR_REPLY_IDLE_MS       20
+#define AFR_REPLY_IDLE_MS       10
 
 // GETDEFINITIONS replies with one line per field, not a single field-name
 // list, e.g.:
@@ -288,6 +295,7 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
         if (!g_demo_mode) {
             gauge_data_set_afr_pair(reading.afr_valid, reading.afr,
                                      reading.temp_valid, reading.temp_c);
+            fuel_check_notify(FUEL_SRC_AFR);
         }
         LOG_NOISY(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
     } else {

@@ -1,4 +1,5 @@
 #include "demo.h"
+#include "fuel_check.h"
 #include "shared_state.h"
 #include "sensors.h"
 #include "afr.h"
@@ -42,6 +43,11 @@ void demo_task(void *arg) {
                 .afr_temp_c      = 200.0f + demo_wave01(now_ms, 9000, 4500) * 750.0f,  // sweeps all status bands
             };
             gauge_data_set_all(&demo_frame);
+            // Fuel Check log: every 50 ms in demo mode, not every 10 ms frame.
+            static int frame;
+            if (++frame % 5 == 0) {
+                fuel_check_notify(FUEL_SRC_RPM | FUEL_SRC_SPEED | FUEL_SRC_AFR);
+            }
         }
 
         // Matches gauge_timer's own 10ms period - the 50ms this used to be
