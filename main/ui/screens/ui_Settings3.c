@@ -66,8 +66,8 @@ void ui_Settings3_screen_init(void)
     ui_WifiStatus = lv_label_create(ui_Settings3);
     lv_obj_set_width(ui_WifiStatus, 277);
     lv_obj_set_height(ui_WifiStatus, 60);
-    lv_obj_set_x(ui_WifiStatus, 0);
-    lv_obj_set_y(ui_WifiStatus, -149);
+    lv_obj_set_x(ui_WifiStatus, -2);
+    lv_obj_set_y(ui_WifiStatus, 193);
     lv_obj_set_align(ui_WifiStatus, LV_ALIGN_CENTER);
     lv_label_set_text(ui_WifiStatus, "");
     lv_obj_set_style_text_color(ui_WifiStatus, lv_color_hex(0xFFFFFF),
