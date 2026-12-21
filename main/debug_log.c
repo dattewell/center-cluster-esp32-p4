@@ -1,6 +1,7 @@
 #include <string.h>
 #include <time.h>
 #include "debug_log.h"
+#include "health.h"
 #include "build_config.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -209,6 +210,7 @@ static void debug_log_writer_task(void *arg) {
         // wait times out (fall through to the periodic flush/sync check
         // below regardless, so a quiet period still gets synced promptly).
         bool got = xQueueReceive(s_debug_log_queue, line, pdMS_TO_TICKS(1000)) == pdTRUE;
+        health_sd_beat();   // stops if the last write/fsync below never returned
         xSemaphoreTake(s_file_lock, portMAX_DELAY);
         if (s_debug_log_file == NULL) {          // suspended for a format: drop the line
             xSemaphoreGive(s_file_lock);

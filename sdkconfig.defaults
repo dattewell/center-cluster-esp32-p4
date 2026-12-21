@@ -172,3 +172,7 @@ CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
 # Lets LVGL's 200 KB object pool live in PSRAM (lv_conf.h,
 # LV_ATTRIBUTE_LARGE_RAM_ARRAY) so internal RAM is left for Wi-Fi DMA buffers.
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+
+# Health check backstop (main/health.c): a stalled LVGL task panics with a
+# coredump instead of only printing a warning.
+CONFIG_ESP_TASK_WDT_PANIC=y

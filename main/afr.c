@@ -56,11 +56,6 @@ bool afr_link_up(void) {
 //   ON : after RPM has stayed at/above RPM_MIN_RUNNING for RPM_QUALIFY_MS.
 //   OFF: after RPM has stayed below RPM_STOPPED_BELOW for RPM_STOPPED_HOLD_MS.
 // The two timers below remember when each condition started (-1 = not started).
-// When the engine started (RPM first reached RPM_MIN_RUNNING on the run that
-// powered the sensor on), for the slow-heat steps in afr_task(). -1 = not
-// running. Written by adc_task, read by afr_task.
-static volatile int64_t s_engine_started_ms = -1;
-
 void update_afr_power_gate(int rpm) {
     static int64_t qualifying_since_ms = -1;
     static int64_t stopped_since_ms = -1;
@@ -75,7 +70,6 @@ void update_afr_power_gate(int rpm) {
                 gpio_set_level(AFR_DEN_GPIO, 0);
                 qualifying_since_ms = -1;
                 stopped_since_ms = -1;
-                s_engine_started_ms = -1;
                 ESP_LOGI(TAG_AFR, "Engine stopped - AFR sensor powered off");
             }
         } else {
@@ -87,7 +81,6 @@ void update_afr_power_gate(int rpm) {
     if (rpm >= RPM_MIN_RUNNING) {
         if (qualifying_since_ms < 0) qualifying_since_ms = now_ms;
         if (now_ms - qualifying_since_ms >= RPM_QUALIFY_MS) {
-            s_engine_started_ms = qualifying_since_ms;
             g_afr_enabled = true;
             gpio_set_level(AFR_ENABLE_GPIO, 1);
             // CLAUDE.md Sec.4/Sec.11 step 8: DEN must be HIGH for the IS
@@ -262,8 +255,48 @@ static void afr_send_and_log(const char *cmd, const char *tag, uint8_t *buf, siz
     }
 }
 
+// Slow heat (decided 2026-12-21, second version): always level 1. The
+// Spartan saves the level and only applies it at its next power-up (it
+// answers SETSLOWHEATn with "OK Please Power Cycle Spartan 3"), so stepping
+// it 3 -> 1 -> 0 during a drive did nothing on that drive - log 0145 showed
+// the heater starting 68 s after the last command, on the level saved from
+// the drive before. So read the saved level and only write when it isn't 1:
+// one write ever, instead of three per drive.
+#define AFR_SLOW_HEAT_LEVEL  1
+
+// Returns the slow-heat level in a GETSLOWHEAT reply, or -1 if there is no
+// digit in it. The first digit wins, which skips past any echoed command.
+static int afr_parse_slow_heat(const char *reply) {
+    for (const char *p = reply; *p; p++) {
+        if (isdigit((unsigned char)*p)) return *p - '0';
+    }
+    return -1;
+}
+
+static void afr_ensure_slow_heat_1(uint8_t *buf, size_t buf_size) {
+    if (afr_send_command("GETSLOWHEAT\r\n", buf, buf_size) <= 0) {
+        ESP_LOGW(TAG_AFR, "No reply to GETSLOWHEAT - leaving slow heat as it is");
+        return;
+    }
+    ESP_LOGI(TAG_AFR, "GETSLOWHEAT: %s", (char *)buf);
+    int level = afr_parse_slow_heat((char *)buf);
+    if (level < 0) {
+        // Don't write blind: an unreadable reply on every power-up would
+        // mean a write to the Spartan's saved settings every drive.
+        ESP_LOGW(TAG_AFR, "Couldn't read a level from GETSLOWHEAT - leaving slow heat as it is");
+        return;
+    }
+    if (level == AFR_SLOW_HEAT_LEVEL) return;
+
+    char cmd[20];
+    snprintf(cmd, sizeof(cmd), "SETSLOWHEAT%d\r\n", AFR_SLOW_HEAT_LEVEL);
+    ESP_LOGI(TAG_AFR, "Slow heat is %d - setting %d (takes effect at the Spartan's next power-up)",
+             level, AFR_SLOW_HEAT_LEVEL);
+    afr_send_and_log(cmd, "SETSLOWHEAT", buf, buf_size);
+}
+
 // One-time conversation with the Spartan controller, run each time it is
-// powered on: ask what it is, switch on its slow-heat protection, and ask
+// powered on: ask what it is, check its slow-heat level, and ask
 // which line of its replies holds the AFR and which the sensor temperature.
 static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     // Give the sensor/level shifter a moment to come up cleanly.
@@ -272,14 +305,7 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     afr_send_and_log("GETHW\r\n", "GETHW", buf, buf_size);
     afr_send_and_log("GETFW\r\n", "GETFW", buf, buf_size);
 
-    // Our power gate (update_afr_power_gate()) enables the sensor
-    // once RPM has merely been sustained for 30s, which doesn't
-    // guarantee the exhaust near the sensor bung is hot yet - this
-    // tells the controller to wait (up to 10 min) for exhaust gas to
-    // reach 350C before driving the heater, avoiding thermal shock.
-    // Always 3 at power-on, in case the Spartan saved a lower level from
-    // the last drive; afr_update_slow_heat() steps it down once warm.
-    afr_send_and_log("SETSLOWHEAT3\r\n", "SETSLOWHEAT3", buf, buf_size);
+    afr_ensure_slow_heat_1(buf, buf_size);
 
     if (afr_send_command("GETDEFINITIONS\r\n", buf, buf_size) > 0) {
         ESP_LOGI(TAG_AFR, "GETDEFINITIONS: %s", (char *)buf);
@@ -287,42 +313,6 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     } else {
         ESP_LOGW(TAG_AFR, "No response to GETDEFINITIONS - keeping default field order");
     }
-}
-
-// Slow-heat steps (decided 2026-12-21). Slow heat protects the sensor from
-// condensation on a cold engine but delays AFR by minutes, so once the engine
-// is clearly warm it is stepped down - never back up during the same run:
-//   3  at power-on (afr_run_setup_sequence)
-//   1  coolant above SLOWHEAT_WARM_C and engine running SLOWHEAT_1_AFTER_MS
-//   0  coolant above SLOWHEAT_WARM_C and engine running SLOWHEAT_0_AFTER_MS
-// Engine running time counts from when RPM first passed RPM_MIN_RUNNING, so
-// it includes the 30 s before the sensor was powered.
-#define SLOWHEAT_WARM_C        70.0f
-#define SLOWHEAT_1_AFTER_MS    (60 * 1000)
-#define SLOWHEAT_0_AFTER_MS    (5 * 60 * 1000)
-
-// Sends the next lower slow-heat level when its conditions are met. Returns
-// the level now in force. Call with the level last sent.
-static int afr_update_slow_heat(int level, uint8_t *buf, size_t buf_size) {
-    if (level == 0) return 0;
-    int64_t started = s_engine_started_ms;
-    if (started < 0) return level;
-    gauge_data_t d = gauge_data_snapshot();
-    if (!d.water_temp_valid || d.water_temp_c <= SLOWHEAT_WARM_C) return level;
-    float coolant_c = d.water_temp_c;
-
-    int64_t running_ms = esp_timer_get_time() / 1000 - started;
-    int want = level;
-    if (running_ms >= SLOWHEAT_0_AFTER_MS)      want = 0;
-    else if (running_ms >= SLOWHEAT_1_AFTER_MS) want = 1;
-    if (want >= level) return level;
-
-    char cmd[20];
-    snprintf(cmd, sizeof(cmd), "SETSLOWHEAT%d\r\n", want);
-    ESP_LOGI(TAG_AFR, "Coolant %.0fC, engine running %lld s - slow heat %d -> %d",
-             coolant_c, (long long)(running_ms / 1000), level, want);
-    afr_send_and_log(cmd, "SETSLOWHEAT", buf, buf_size);
-    return want;
 }
 
 // Asks the controller for its current readings ("G") and publishes the AFR
@@ -352,7 +342,6 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
 void afr_task(void *arg) {
     uint8_t buf[400];
     bool setup_done = false;
-    int slow_heat = 3;
     TickType_t last_poll = xTaskGetTickCount();
 
     while (1) {
@@ -365,11 +354,9 @@ void afr_task(void *arg) {
         if (!setup_done) {
             afr_run_setup_sequence(buf, sizeof(buf));
             setup_done = true;
-            slow_heat = 3;
             last_poll = xTaskGetTickCount();
         }
 
-        slow_heat = afr_update_slow_heat(slow_heat, buf, sizeof(buf));
         afr_poll_reading(buf, sizeof(buf));
 
         // Fixed start-to-start period, however long the reply took. If a poll

@@ -53,6 +53,7 @@ idf_component_register(
         "ui_state.c"
         "cpu_stats.c"
         "debug_log.c"
+        "health.c"
         "voice_alert.c"
         "ui_offset.c"
         "wifi_files.c"

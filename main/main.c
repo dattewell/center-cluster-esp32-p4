@@ -39,6 +39,7 @@
 #include "cpu_stats.h"
 #include "debug_log.h"
 #include "fuel_check.h"
+#include "health.h"
 #include "odometer/odometer.h"
 
 // Application entry point.
@@ -103,6 +104,8 @@ static void uart_init(uart_port_t uart_num, int txPin, int rxPin, int bufSize, i
 // the sensor tasks keep the shared data up to date, and this copies one
 // consistent snapshot of it onto the screen.
 void gauge_timer(lv_timer_t * t) {
+    health_lvgl_beat();     // proves the LVGL task (and the DSI link it waits on) is alive
+
     update_odometer(odometer_get_meters());
 
     // Headlights on = night: dimmer backlight and the RPMAFR night palette.
@@ -305,10 +308,12 @@ void app_main(void) {
 
     start_sd_card_features();
     log_reset_reason();
+    health_report_last_restart();   // why the health check restarted us, if it did
     headlights_init();
     rpm_init();                 // ignition spark timing (RPM)
     voice_alert_init();         // speaker, for the spoken coolant warning
 
     build_ui();
     start_background_tasks();
+    health_monitor_start();     // heartbeat checks: frozen screen -> restart (health.h)
 }
