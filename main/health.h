@@ -10,7 +10,8 @@
 //   - LVGL beat (gauge_timer, every 10 ms) stops for HEALTH_LVGL_STALL_MS:
 //     the screen is frozen. That covers an LVGL hang and a dead MIPI-DSI
 //     link alike - the display adapter blocks the LVGL task forever when
-//     DSI frame-done interrupts stop. Saves the reason to NVS and restarts.
+//     DSI frame-done interrupts stop. Saves the reason to NVS, then
+//     aborts so a coredump records where the LVGL task was stuck.
 //   - SD log writer beat stops for HEALTH_SD_STALL_MS: the card or its
 //     driver has hung. Logged (to serial - the SD file is what's stuck),
 //     but no restart: the dash still works without its debug log.

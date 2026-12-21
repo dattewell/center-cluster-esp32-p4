@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 static const char *TAG_HEALTH = "HEALTH";
 
@@ -53,8 +54,13 @@ void health_sd_beat(void) {
     s_sd_beat_ms = now ? now : 1;
 }
 
-// Saves the reason to NVS, then restarts. The SD log is no use here - it may
-// be what's stuck - so NVS carries the reason to the next boot's log.
+// Saves the reason to NVS, then restarts through abort() rather than
+// esp_restart(), so the panic handler writes a coredump first. That dump
+// holds every task's stack, LVGL's included, and shows exactly what it was
+// blocked on (DSI frame wait, a lock, rendering). Costs about 1 s extra and
+// the next boot reports reset reason PANIC, followed by the HEALTH line.
+// The SD log is no use here - it may be what's stuck - so NVS carries the
+// reason to the next boot's log.
 static void restart_with_reason(const char *reason) {
     ESP_LOGE(TAG_HEALTH, "%s - restarting", reason);
     nvs_handle_t h;
@@ -65,7 +71,7 @@ static void restart_with_reason(const char *reason) {
     }
     odometer_force_save();              // keep the distance since the last 100 m save
     vTaskDelay(pdMS_TO_TICKS(100));     // let the message reach the serial port
-    esp_restart();
+    abort();                            // panic -> coredump to flash -> reboot
 }
 
 static void health_monitor_task(void *arg) {
