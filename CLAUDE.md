@@ -473,6 +473,24 @@ At 9600 baud you have ~960 bytes/sec, so expect a modest fixed-rate stream
 (typically 10–20 Hz of short frames). Buffer by line/packet rather than polling
 for single bytes.
 
+### Saved settings checked at every power-on (from the Spartan 3 manual, §6 Serial Commands)
+
+The Spartan keeps these in its own memory and applies a change only at its
+**next power-up**. `afr_run_setup_sequence()` in `main/afr.c` reads each one,
+logs it as a warning, and writes only when it differs:
+
+| Read | Write if different | Wanted | Meaning |
+|---|---|---|---|
+| `GETTYPE` (replies `1` or `01`) | `SETTYPE1` | 1 | 0 = Bosch LSU 4.9 (factory), 1 = **LSU ADV** (this car) |
+| `GETSLOWHEAT` | `SETSLOWHEAT1` | 1 | 0 = normal rate (factory), 1 = ⅓ rate from power-up, 3 = wait up to 10 min for 350 °C exhaust first |
+| `GETAFRM` | `SETAFRM14.7` | 14.7 | AFR multiplier (lambda → AFR), exactly 4 chars |
+| `GETCAL` | never | 1.00 | Free-air calibration; not 1.00 means DOCAL was run. `RESETCAL` by hand only |
+| `GETPERF` | never | 0 | 0 = standard 20 ms, 1 = high perf 10 ms, 2 = lean |
+
+Not used (analog/narrowband outputs only): `SETLAMFIVEV`, `SETLAMZEROV`,
+`SETLINOUT`, `SETCANFORMAT`, `SETNBSWLAM`. Never send `MEMRESET` (factory
+reset: back to LSU 4.9) or `DOCAL` (clone sensors, free air only).
+
 ### Heater interaction
 
 The Spartan 3 controls the LSU sensor heater itself. The BTS7004 on this board

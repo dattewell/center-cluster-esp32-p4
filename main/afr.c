@@ -255,48 +255,146 @@ static void afr_send_and_log(const char *cmd, const char *tag, uint8_t *buf, siz
     }
 }
 
+// Settings the Spartan saves in its own memory. Each is read at every
+// power-on and written only when it differs, so its saved settings are
+// written once, not every drive. The read value is always logged as a
+// warning, so it shows at every debug level (Debug Level None shows
+// warnings only).
+//
 // Slow heat (decided 2026-12-21, second version): always level 1. The
-// Spartan saves the level and only applies it at its next power-up (it
-// answers SETSLOWHEATn with "OK Please Power Cycle Spartan 3"), so stepping
-// it 3 -> 1 -> 0 during a drive did nothing on that drive - log 0145 showed
-// the heater starting 68 s after the last command, on the level saved from
-// the drive before. So read the saved level and only write when it isn't 1:
-// one write ever, instead of three per drive.
+// Spartan only applies a new level at its next power-up (it answers
+// SETSLOWHEATn with "OK Please Power Cycle Spartan 3"), so stepping it
+// 3 -> 1 -> 0 during a drive did nothing on that drive - log 0145 showed the
+// heater starting 68 s after the last command, on the level saved from the
+// drive before.
 #define AFR_SLOW_HEAT_LEVEL  1
+// Sensor type: 0 = Bosch LSU 4.9, 1 = Bosch LSU ADV. This car has an ADV.
+#define AFR_SENSOR_TYPE      1
 
-// Returns the slow-heat level in a GETSLOWHEAT reply, or -1 if there is no
-// digit in it. The first digit wins, which skips past any echoed command.
-static int afr_parse_slow_heat(const char *reply) {
+// Returns the number in a GETxxx reply ("1", "01" ...), or -1 if there is
+// none. Reads from the first digit, which skips past any echoed command.
+static int afr_parse_setting(const char *reply) {
     for (const char *p = reply; *p; p++) {
-        if (isdigit((unsigned char)*p)) return *p - '0';
+        if (isdigit((unsigned char)*p)) return (int)strtol(p, NULL, 10);
     }
     return -1;
 }
 
-static void afr_ensure_slow_heat_1(uint8_t *buf, size_t buf_size) {
-    if (afr_send_command("GETSLOWHEAT\r\n", buf, buf_size) <= 0) {
-        ESP_LOGW(TAG_AFR, "No reply to GETSLOWHEAT - leaving slow heat as it is");
+// Sends get_cmd ("GETTYPE"), logs the value, and sends set_cmd with `want`
+// appended ("SETTYPE1") only if the value read is different. `meaning`
+// turns a value into words for the log (may be NULL).
+static void afr_ensure_setting(const char *get_cmd, const char *set_cmd, int want,
+                               const char *(*meaning)(int), uint8_t *buf, size_t buf_size) {
+    char cmd[24];
+    snprintf(cmd, sizeof(cmd), "%s\r\n", get_cmd);
+    if (afr_send_command(cmd, buf, buf_size) <= 0) {
+        ESP_LOGW(TAG_AFR, "No reply to %s - leaving it as it is", get_cmd);
         return;
     }
-    ESP_LOGI(TAG_AFR, "GETSLOWHEAT: %s", (char *)buf);
-    int level = afr_parse_slow_heat((char *)buf);
-    if (level < 0) {
+    int value = afr_parse_setting((char *)buf);
+    if (value < 0) {
         // Don't write blind: an unreadable reply on every power-up would
         // mean a write to the Spartan's saved settings every drive.
-        ESP_LOGW(TAG_AFR, "Couldn't read a level from GETSLOWHEAT - leaving slow heat as it is");
+        ESP_LOGW(TAG_AFR, "%s: couldn't read a value from \"%s\" - leaving it as it is",
+                 get_cmd, (char *)buf);
         return;
     }
-    if (level == AFR_SLOW_HEAT_LEVEL) return;
+    const char *words = meaning ? meaning(value) : "";
+    if (value == want) {
+        ESP_LOGW(TAG_AFR, "%s read %d%s - correct, no change", get_cmd, value, words);
+        return;
+    }
+    snprintf(cmd, sizeof(cmd), "%s%d\r\n", set_cmd, want);
+    ESP_LOGW(TAG_AFR, "%s read %d%s - CHANGING to %d%s (takes effect at the Spartan's next power-up)",
+             get_cmd, value, words, want, meaning ? meaning(want) : "");
+    if (afr_send_command(cmd, buf, buf_size) > 0) {
+        ESP_LOGW(TAG_AFR, "%s%d: %s", set_cmd, want, (char *)buf);
+    } else {
+        ESP_LOGW(TAG_AFR, "No reply to %s%d", set_cmd, want);
+    }
+}
 
-    char cmd[20];
-    snprintf(cmd, sizeof(cmd), "SETSLOWHEAT%d\r\n", AFR_SLOW_HEAT_LEVEL);
-    ESP_LOGI(TAG_AFR, "Slow heat is %d - setting %d (takes effect at the Spartan's next power-up)",
-             level, AFR_SLOW_HEAT_LEVEL);
-    afr_send_and_log(cmd, "SETSLOWHEAT", buf, buf_size);
+// Returns the decimal number in a reply ("14.7", "1.00" ...), or a negative
+// value if there is none.
+static float afr_parse_decimal(const char *reply) {
+    for (const char *p = reply; *p; p++) {
+        if (isdigit((unsigned char)*p)) return strtof(p, NULL);
+    }
+    return -1.0f;
+}
+
+// Sends get_cmd and returns its decimal value (negative if no reply or no
+// number), logging the raw reply when it can't be read.
+static float afr_read_decimal(const char *get_cmd, uint8_t *buf, size_t buf_size) {
+    char cmd[24];
+    snprintf(cmd, sizeof(cmd), "%s\r\n", get_cmd);
+    if (afr_send_command(cmd, buf, buf_size) <= 0) {
+        ESP_LOGW(TAG_AFR, "No reply to %s", get_cmd);
+        return -1.0f;
+    }
+    float v = afr_parse_decimal((char *)buf);
+    if (v < 0) ESP_LOGW(TAG_AFR, "%s: couldn't read a value from \"%s\"", get_cmd, (char *)buf);
+    return v;
+}
+
+// AFR multiplier (stoichiometric ratio the Spartan converts lambda with).
+// The "A/F" channel in the G reply is lambda x this, so it must match the
+// fuel: 14.7 for ethanol-free petrol (CLAUDE.md Sec.7), also the factory
+// default. SETAFRM takes exactly 4 characters ("14.7"). The manual's example
+// says "SETAFM14.7", but the command table names it SETAFRM.
+#define AFR_MULTIPLIER       14.7f
+#define AFR_MULTIPLIER_TEXT  "14.7"
+
+static void afr_ensure_afr_multiplier(uint8_t *buf, size_t buf_size) {
+    float v = afr_read_decimal("GETAFRM", buf, buf_size);
+    if (v < 0) return;   // don't write blind
+    if (v > AFR_MULTIPLIER - 0.05f && v < AFR_MULTIPLIER + 0.05f) {
+        ESP_LOGW(TAG_AFR, "GETAFRM read %.2f - correct, no change", v);
+        return;
+    }
+    ESP_LOGW(TAG_AFR, "GETAFRM read %.2f - CHANGING to " AFR_MULTIPLIER_TEXT
+             " (AFR readings were scaled by %.2f until now)", v, v);
+    if (afr_send_command("SETAFRM" AFR_MULTIPLIER_TEXT "\r\n", buf, buf_size) > 0) {
+        ESP_LOGW(TAG_AFR, "SETAFRM" AFR_MULTIPLIER_TEXT ": %s", (char *)buf);
+    } else {
+        ESP_LOGW(TAG_AFR, "No reply to SETAFRM" AFR_MULTIPLIER_TEXT);
+    }
+}
+
+// Read and log only - nothing here is ever written automatically.
+//   GETCAL : free-air calibration factor. 1.00 on a genuine Bosch sensor;
+//            anything else means DOCAL was run at some point and every
+//            reading is scaled by it (RESETCAL puts it back - by hand only).
+//   GETPERF: response filter. 0 = standard 20 ms (right for a road car at
+//            our ~15-18 Hz poll), 1 = high performance 10 ms, 2 = lean.
+static void afr_log_read_only_settings(uint8_t *buf, size_t buf_size) {
+    float cal = afr_read_decimal("GETCAL", buf, buf_size);
+    if (cal >= 0) {
+        if (cal > 0.995f && cal < 1.005f) {
+            ESP_LOGW(TAG_AFR, "GETCAL read %.3f - normal (no free-air calibration applied)", cal);
+        } else {
+            ESP_LOGW(TAG_AFR, "GETCAL read %.3f - NOT 1.00: a free-air calibration is scaling every reading", cal);
+        }
+    }
+    float perf = afr_read_decimal("GETPERF", buf, buf_size);
+    if (perf >= 0) {
+        int p = (int)perf;
+        const char *name = p == 0 ? "standard 20 ms" : p == 1 ? "high performance 10 ms"
+                         : p == 2 ? "optimised for lean" : "unknown";
+        ESP_LOGW(TAG_AFR, "GETPERF read %d (%s)", p, name);
+    }
+}
+
+static const char *afr_sensor_type_name(int type) {
+    switch (type) {
+        case 0:  return " (Bosch LSU 4.9)";
+        case 1:  return " (Bosch LSU ADV)";
+        default: return " (unknown)";
+    }
 }
 
 // One-time conversation with the Spartan controller, run each time it is
-// powered on: ask what it is, check its slow-heat level, and ask
+// powered on: ask what it is, check its saved settings, and ask
 // which line of its replies holds the AFR and which the sensor temperature.
 static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     // Give the sensor/level shifter a moment to come up cleanly.
@@ -305,7 +403,10 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     afr_send_and_log("GETHW\r\n", "GETHW", buf, buf_size);
     afr_send_and_log("GETFW\r\n", "GETFW", buf, buf_size);
 
-    afr_ensure_slow_heat_1(buf, buf_size);
+    afr_ensure_setting("GETTYPE", "SETTYPE", AFR_SENSOR_TYPE, afr_sensor_type_name, buf, buf_size);
+    afr_ensure_setting("GETSLOWHEAT", "SETSLOWHEAT", AFR_SLOW_HEAT_LEVEL, NULL, buf, buf_size);
+    afr_ensure_afr_multiplier(buf, buf_size);
+    afr_log_read_only_settings(buf, buf_size);
 
     if (afr_send_command("GETDEFINITIONS\r\n", buf, buf_size) > 0) {
         ESP_LOGI(TAG_AFR, "GETDEFINITIONS: %s", (char *)buf);
