@@ -134,8 +134,11 @@ static SemaphoreHandle_t s_file_lock = NULL;
 // hook only ever does a cheap, non-blocking queue push (drops the line if
 // the queue's full, rather than ever blocking the caller), and a dedicated
 // low-priority task owns all the actual file I/O.
-#define DEBUG_LOG_LINE_MAX   160
-// 256 lines (~40 KB, in PSRAM) rides out several seconds of SD card stall at
+// Longer lines are cut short in the file (not on the serial console). A
+// FUELSUM line with all five phases is ~210 characters - it was 160 before
+// 2026-12-22, which cut those off.
+#define DEBUG_LOG_LINE_MAX   256
+// 256 lines (64 KB, in PSRAM) rides out several seconds of SD card stall at
 // the Fuel Check level's ~40 lines/s. It was 32 (internal RAM) before
 // 2026-12-21, which overflowed in under a second at that rate.
 #define DEBUG_LOG_QUEUE_DEPTH 256

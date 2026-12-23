@@ -76,33 +76,56 @@ static void restart_with_reason(const char *reason) {
 
 static void health_monitor_task(void *arg) {
     bool sd_reported = false;
+    bool jump_reported = false;
 
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(HEALTH_CHECK_PERIOD_MS));
+
+        // Beats first, then the clock, so in normal running a beat can never
+        // be newer than 'now' and a negative age can only mean the chip's
+        // timer jumped backwards. That happened just before an interrupt
+        // watchdog crash on 2026-12-22 (ignition interference, CLAUDE.md
+        // section 12): worked out unsigned, the -7558 ms came out as
+        // "SD log writer stuck for 4294959738 ms".
+        uint32_t lvgl = s_lvgl_beat_ms;   // 0 = no beat yet: check not armed
+        uint32_t sd = s_sd_beat_ms;
         uint32_t now = now_ms32();
+        int32_t lvgl_age = (int32_t)(now - lvgl);
+        int32_t sd_age = (int32_t)(now - sd);
+
+        int32_t jump = 0;
+        if (lvgl && lvgl_age < jump) jump = lvgl_age;
+        if (sd && sd_age < jump) jump = sd_age;
+        if (jump < 0) {
+            if (!jump_reported) {
+                ESP_LOGE(TAG_HEALTH, "Chip timer jumped back %ld ms - electrical interference?",
+                         (long)-jump);
+                jump_reported = true;
+            }
+            continue;   // no verdict from a clock that just misbehaved; the
+                        // beats catch up within a second
+        }
+        jump_reported = false;
 
         // Only armed once the LVGL task has beaten at least once, so a slow
         // boot is never mistaken for a freeze.
-        uint32_t lvgl = s_lvgl_beat_ms;
-        if (lvgl && now - lvgl >= HEALTH_LVGL_STALL_MS) {
+        if (lvgl && lvgl_age >= HEALTH_LVGL_STALL_MS) {
             gauge_data_t d = gauge_data_snapshot();
             char reason[128];
             snprintf(reason, sizeof(reason),
-                     "Screen frozen: LVGL task stalled %lu ms (uptime %lu s, rpm %d, %.0f mph)",
-                     (unsigned long)(now - lvgl), (unsigned long)(now / 1000),
+                     "Screen frozen: LVGL task stalled %ld ms (uptime %lu s, rpm %d, %.0f mph)",
+                     (long)lvgl_age, (unsigned long)(now / 1000),
                      d.rpm, d.speed_mph);
             restart_with_reason(reason);
         }
 
         // Only armed once file logging has started (no SD card = no beats).
-        uint32_t sd = s_sd_beat_ms;
         if (sd) {
-            uint32_t stalled = now - sd;
-            if (stalled >= HEALTH_SD_STALL_MS && !sd_reported) {
-                ESP_LOGE(TAG_HEALTH, "SD log writer stuck for %lu ms - SD log is not being written",
-                         (unsigned long)stalled);
+            if (sd_age >= HEALTH_SD_STALL_MS && !sd_reported) {
+                ESP_LOGE(TAG_HEALTH, "SD log writer stuck for %ld ms - SD log is not being written",
+                         (long)sd_age);
                 sd_reported = true;
-            } else if (stalled < HEALTH_SD_STALL_MS && sd_reported) {
+            } else if (sd_age < HEALTH_SD_STALL_MS && sd_reported) {
                 ESP_LOGW(TAG_HEALTH, "SD log writer running again");
                 sd_reported = false;
             }

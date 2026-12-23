@@ -16,7 +16,9 @@
 //   rpm       engine RPM
 //   mph|kmh   GPS speed in the Settings speed unit
 //   afr       air/fuel ratio. Blank when it can't be trusted: AFR link down,
-//             or the sensor not at operating temperature (see sensor column)
+//             the sensor not at operating temperature (see sensor column),
+//             or outside the Spartan's 7-20 range (it sends 0.00 for the
+//             first few readings after the sensor reaches temperature)
 //   phase     what the car is doing (there is no throttle sensor, so it is
 //             worked out from RPM and speed change):
 //               STOP    engine not running
@@ -67,6 +69,11 @@
 
 static const char *TAG = "FUEL";
 static const char *TAG_SUM = "FUELSUM";
+
+// The Spartan's own A/F range, from its GETDEFINITIONS reply
+// ("0,a,i,-,A/F,14P7 A/F,AFR,7,20"). Anything outside it is not a reading.
+#define AFR_VALID_MIN   7.0f
+#define AFR_VALID_MAX  20.0f
 
 #define FUEL_IDLE_CHECK_MS    500     // longest wait between looks at the level
 #define FUEL_SUMMARY_MS       60000
@@ -252,6 +259,7 @@ void fuel_check_task(void *arg) {
         phase_t phase = classify_phase(d.rpm, mph, accel_mph_s);
         bool afr_ok;
         const char *sensor = sensor_state(&d, &afr_ok);
+        afr_ok = afr_ok && d.afr >= AFR_VALID_MIN && d.afr <= AFR_VALID_MAX;
         // Each AFR reading counts once in the summary, however many other
         // readings arrive in between.
         if (afr_ok && (src & FUEL_SRC_AFR)) stats_add(phase, d.afr);

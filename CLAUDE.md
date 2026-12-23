@@ -336,6 +336,10 @@ flickered between the true RPM and ~6000+). Ring edges landing just after the
 40% of the previous spark-to-spark gap, with 2 ms as the floor
 (`RPM_BLANK_PERCENT` in `main/sensors.c`).
 
+Some of those spikes were probably ignition interference rather than ringing.
+Until 2026-12-22 the car ran non-resistor plugs, and the RPM gauge still
+twitched with the coil wire (J10) unplugged (see §12).
+
 R5 × C19 = 4.7 kΩ × 4.7 nF gives a **22 µs** rise time. The ESP32-P4 GPIO input
 is Schmitt-triggered so this is clean, but do not expect sub-microsecond edges.
 
@@ -602,6 +606,7 @@ adc_oneshot_chan_cfg_t cfg = {
 | GPS lines have **no series protection** | Treat a GPS cable fault as able to reach the ESP32 directly |
 | **v2 J3 is on the bottom side with odd/even pairs swapped** | With the wrong mating it puts 5V on the module's 3.3V pin. Do the §13 step 8 check before connecting a module (see §0) |
 | **Never put 12 V (or anything above 3.3 V) on a J3 signal pin** | ESP32 GPIOs are 3.3 V logic. A 12 V probe touched onto GPIO47 during RPM bench testing killed a Waveshare module (2026-10) |
+| **Resistor spark plugs and the J3 ribbon ferrite are required** | With non-resistor plugs (NGK BP6ES) the module crashed every 1–2 min with the engine running: interrupt watchdog resets, with coredumps showing idle cores. It crashed even on USB power with no wiring to the car, and the module alone (ribbon unplugged) was fine, so the ribbon and carrier board act as an aerial. Fixed 2026-12-22 with NGK BPR6EGP resistor plugs and a clip-on ferrite on the ribbon at the module end. The HT leads are carbon, about 2 kΩ each. Keep the plugs and the ferrite |
 
 ---
 

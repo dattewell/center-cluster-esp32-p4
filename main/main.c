@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "esp_err.h"
 #include "esp_system.h"
+#include "esp_app_desc.h"
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "bsp_board_extra.h"
@@ -211,17 +212,40 @@ static void start_sd_card_features(void) {
 static void log_reset_reason(void) {
     const char *why;
     switch (esp_reset_reason()) {
-        case ESP_RST_POWERON:  why = "power was switched on (or lost completely and came back)"; break;
-        case ESP_RST_BROWNOUT: why = "BROWNOUT - the supply voltage dipped too low"; break;
-        case ESP_RST_PANIC:    why = "PANIC - the firmware crashed (look for a new coredump file)"; break;
-        case ESP_RST_INT_WDT:  why = "INTERRUPT WATCHDOG - the firmware locked up"; break;
-        case ESP_RST_TASK_WDT: why = "TASK WATCHDOG - the firmware locked up"; break;
-        case ESP_RST_WDT:      why = "WATCHDOG - the firmware locked up"; break;
-        case ESP_RST_SW:       why = "the firmware restarted itself on purpose"; break;
-        case ESP_RST_EXT:      why = "the reset pin was pulled"; break;
-        default:               why = "other - see the number"; break;
+        case ESP_RST_POWERON:    why = "power was switched on (or lost completely and came back)"; break;
+        case ESP_RST_BROWNOUT:   why = "BROWNOUT - the supply voltage dipped too low"; break;
+        case ESP_RST_PANIC:      why = "PANIC - the firmware crashed (look for a new coredump file)"; break;
+        // The ones on the car in December 2026 were ignition interference,
+        // not a firmware lockup: their coredumps showed the cores idle with
+        // every task waiting normally.
+        case ESP_RST_INT_WDT:    why = "INTERRUPT WATCHDOG - interrupts stopped (Dec 2026 cause: ignition interference, CLAUDE.md section 12)"; break;
+        case ESP_RST_TASK_WDT:   why = "TASK WATCHDOG - a task stopped running (look for a new coredump file)"; break;
+        case ESP_RST_WDT:        why = "WATCHDOG - a hardware watchdog fired"; break;
+        case ESP_RST_SW:         why = "the firmware restarted itself on purpose"; break;
+        case ESP_RST_EXT:        why = "the reset pin was pulled"; break;
+        case ESP_RST_USB:        why = "USB - restarted over the USB port (flashing or a serial monitor)"; break;
+        case ESP_RST_JTAG:       why = "JTAG - restarted by a debugger"; break;
+        case ESP_RST_PWR_GLITCH: why = "POWER GLITCH - the chip saw a glitch on its supply"; break;
+        case ESP_RST_CPU_LOCKUP: why = "CPU LOCKUP - the processor locked up (double exception)"; break;
+        case ESP_RST_EFUSE:      why = "EFUSE - eFuse error"; break;
+        case ESP_RST_SDIO:       why = "SDIO - reset over SDIO"; break;
+        case ESP_RST_DEEPSLEEP:  why = "woke from deep sleep"; break;
+        default:                 why = "unknown"; break;
     }
     ESP_LOGW(TAG_BOOT, "Reset reason %d: %s", (int)esp_reset_reason(), why);
+}
+
+// Which build is running. A coredump file names the build it came from by
+// the first 9 characters of its ELF's SHA-256 - match them to "ELF" here and
+// decode the dump with that build's .elf. Builds of the same commit on the
+// Mac and on the laptop differ (different paths), so keep the .elf of
+// whichever build was flashed.
+static void log_firmware_version(void) {
+    const esp_app_desc_t *app = esp_app_get_description();
+    char elf_sha[10];   // 9 hex characters, as in the coredump
+    esp_app_get_elf_sha256(elf_sha, sizeof(elf_sha));
+    ESP_LOGW(TAG_BOOT, "Firmware %s, built %s %s, ELF %s",
+             app->version, app->date, app->time, elf_sha);
 }
 
 // Builds every screen and starts the timers that keep them updated.
@@ -308,6 +332,7 @@ void app_main(void) {
 
     start_sd_card_features();
     log_reset_reason();
+    log_firmware_version();
     health_report_last_restart();   // why the health check restarted us, if it did
     headlights_init();
     rpm_init();                 // ignition spark timing (RPM)
