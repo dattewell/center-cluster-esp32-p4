@@ -95,15 +95,15 @@ void update_afr_power_gate(int rpm) {
 }
 
 //-------------------------------AFR (14point7 Spartan)-------------------------------//
-// Start-to-start poll period, via xTaskDelayUntil: 100 ms = 10 readings a
-// second. A poll takes ~50-65 ms (a ~40-byte "G" reply is ~42 ms at 9600 baud,
-// plus the idle gap), so this leaves the link quiet about a third of the time.
-// History: 200 ms until 2026-12-21, then 20 ms (back-to-back, ~14 Hz) until
-// 2026-12-24.
-#define AFR_POLL_PERIOD_MS      100
+// Start-to-start poll period, via xTaskDelayUntil. 20 ms is shorter than a
+// poll can take (a ~40-byte "G" reply alone is ~42 ms at 9600 baud, plus the
+// idle gap), so in practice the next poll goes out as soon as each reply is
+// in: as many readings as the link allows, ~14 a second. Was 200 ms (5 Hz)
+// until 2026-12-21.
+#define AFR_POLL_PERIOD_MS      20
 // The AFR shown (and logged) is the mean of the last this-many valid readings:
-// 5 at 10 Hz = the last half second.
-#define AFR_AVG_COUNT           5
+// 5 at ~14 a second = the last ~0.35 s.
+#define AFR_AVG_COUNT           3
 #define AFR_RESPONSE_TIMEOUT_MS 300
 // A "G" reply is finished once the line has been quiet this long. One byte at
 // 9600 baud is ~1 ms, so 10 ms is ten byte-times of silence. If AFR or LSU
