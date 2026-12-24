@@ -95,11 +95,15 @@ void update_afr_power_gate(int rpm) {
 }
 
 //-------------------------------AFR (14point7 Spartan)-------------------------------//
-// Start-to-start poll period, via xTaskDelayUntil. 20 ms is shorter than a
-// poll can take (a ~40-byte "G" reply alone is ~42 ms at 9600 baud, plus the
-// idle gap), so in practice the next poll goes out as soon as each reply is
-// in: ~15-18 readings a second. Was 200 ms (5 Hz) until 2026-12-21.
-#define AFR_POLL_PERIOD_MS      20
+// Start-to-start poll period, via xTaskDelayUntil: 100 ms = 10 readings a
+// second. A poll takes ~50-65 ms (a ~40-byte "G" reply is ~42 ms at 9600 baud,
+// plus the idle gap), so this leaves the link quiet about a third of the time.
+// History: 200 ms until 2026-12-21, then 20 ms (back-to-back, ~14 Hz) until
+// 2026-12-24.
+#define AFR_POLL_PERIOD_MS      100
+// The AFR shown (and logged) is the mean of the last this-many valid readings:
+// 5 at 10 Hz = the last half second.
+#define AFR_AVG_COUNT           5
 #define AFR_RESPONSE_TIMEOUT_MS 300
 // A "G" reply is finished once the line has been quiet this long. One byte at
 // 9600 baud is ~1 ms, so 10 ms is ten byte-times of silence. If AFR or LSU
@@ -429,6 +433,20 @@ static void afr_run_setup_sequence(uint8_t *buf, size_t buf_size) {
     }
 }
 
+// Running mean of the last AFR_AVG_COUNT valid readings. An invalid reading
+// (sensor warming up or faulted) empties it, so stale values never leak in.
+static float afr_average(bool valid, float afr) {
+    static float hist[AFR_AVG_COUNT];
+    static int count, next;
+    if (!valid) { count = 0; next = 0; return afr; }
+    hist[next] = afr;
+    next = (next + 1) % AFR_AVG_COUNT;
+    if (count < AFR_AVG_COUNT) count++;
+    float sum = 0.0f;
+    for (int i = 0; i < count; i++) sum += hist[i];
+    return sum / count;
+}
+
 // Asks the controller for its current readings ("G") and publishes the AFR
 // and sensor temperature for the display.
 static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
@@ -438,10 +456,11 @@ static void afr_poll_reading(uint8_t *buf, size_t buf_size) {
     if (afr_parse_g_response((char *)buf, &reading)) {
         s_last_reply_ms = now_ms32();
         s_any_reply = true;
-        gauge_data_set_afr_pair(reading.afr_valid, reading.afr,
+        float afr_shown = afr_average(reading.afr_valid, reading.afr);
+        gauge_data_set_afr_pair(reading.afr_valid, afr_shown,
                                  reading.temp_valid, reading.temp_c);
         fuel_check_notify(FUEL_SRC_AFR);
-        LOG_NOISY(TAG_AFR, "G: %s -> afr=%.2f temp=%.0fC", (char *)buf, reading.afr, reading.temp_c);
+        LOG_NOISY(TAG_AFR, "G: %s -> afr=%.2f (avg %.2f) temp=%.0fC", (char *)buf, reading.afr, afr_shown, reading.temp_c);
     } else {
         ESP_LOGW(TAG_AFR, "Unparsable G response: %s", (char *)buf);
     }

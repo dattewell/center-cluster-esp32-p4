@@ -63,6 +63,7 @@ idf_component_register(
         "odo_set.c"
         "display_units.c"
         "day_night.c"
+        "touch_timeout.c"
         "odometer/odometer.c"
         "gps_wrap/gps_wrapper.cpp"
         ${UI_SRCS}
@@ -76,3 +77,8 @@ idf_component_register(
     EMBED_FILES
         "audio/check_engine_temp_16k_stereo.pcm"
 )
+
+# Sends the BSP's touch-chip I2C setup through main/touch_timeout.c, which adds
+# a 50 ms limit to each touch read (it was "wait forever").
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_lcd_new_panel_io_i2c_v2"
+                      "-Wl,-u,__wrap_esp_lcd_new_panel_io_i2c_v2")
