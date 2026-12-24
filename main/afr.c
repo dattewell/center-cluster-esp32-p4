@@ -106,7 +106,9 @@ void update_afr_power_gate(int rpm) {
 // temperature start dropping out, the Spartan pauses inside its reply: raise
 // this (20 was the earlier value).
 // Before 2026-12-20 the poll read until its 300 ms timeout every time (the
-// reply never fills the 400-byte buffer), so 5 Hz was really ~2 Hz.
+// reply never fills the 400-byte buffer), so 5 Hz was really ~2 Hz. The
+// 2026-12-20 change still waited out the timeout on its first read, so it
+// stayed at ~2.8 Hz until 2026-12-24 (see afr_send_command_fast()).
 #define AFR_REPLY_IDLE_MS       10
 
 // GETDEFINITIONS replies with one line per field, not a single field-name
@@ -236,13 +238,24 @@ static int afr_send_command_fast(const char *cmd, uint8_t *buf, size_t buf_size)
     uart_flush_input(AFR_UART_NUM);   // drop any late bytes from a previous reply
     uart_write_bytes(AFR_UART_NUM, cmd, strlen(cmd));
 
-    size_t len = 0;
-    TickType_t wait = pdMS_TO_TICKS(AFR_RESPONSE_TIMEOUT_MS);
+    // uart_read_bytes() only returns early once it has every byte asked for,
+    // otherwise it waits out its whole timeout. So the first read asks for
+    // just one byte: asking for the whole buffer with the 300 ms timeout
+    // waited the full 300 ms on every poll (a ~40-byte reply never fills
+    // it), which held AFR to ~2.8 readings/s until 2026-12-24.
+    int n = uart_read_bytes(AFR_UART_NUM, buf, 1, pdMS_TO_TICKS(AFR_RESPONSE_TIMEOUT_MS));
+    if (n <= 0) {
+        buf[0] = '\0';
+        return 0;   // no reply
+    }
+    size_t len = (size_t)n;
+    // The rest arrives in short reads; each returns whatever came in during
+    // AFR_REPLY_IDLE_MS, and one that gets nothing means the reply is over.
     while (len < buf_size - 1) {
-        int n = uart_read_bytes(AFR_UART_NUM, buf + len, buf_size - 1 - len, wait);
-        if (n <= 0) break;   // timed out: no reply, or the reply has finished
+        n = uart_read_bytes(AFR_UART_NUM, buf + len, buf_size - 1 - len,
+                            pdMS_TO_TICKS(AFR_REPLY_IDLE_MS));
+        if (n <= 0) break;
         len += n;
-        wait = pdMS_TO_TICKS(AFR_REPLY_IDLE_MS);
     }
     buf[len] = '\0';
     return (int)len;
